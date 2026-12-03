@@ -27,7 +27,7 @@
   import { homeEditorOpen } from '$lib/catalog/home-editor'
   import { catalogLabel, catalogProvider, jvmCatalogSourceOverrides, stremioHeroArtwork } from '$lib/settings/catalog'
   import { forgetSourceAddon, isSourceSelection, sourcePackageOf } from '$lib/catalog/source-catalogs'
-  import ExtensionServiceSettings from '$lib/components/settings/ExtensionServiceSettings.svelte'
+  import Lazy from '$lib/components/Lazy.svelte'
   import { catalogHomeLayoutKey, catalogHomeLayouts, resolveCatalogHomeRows } from '$lib/catalog/home-layout'
   import { CONTINUE_HOME_ROW, HERO_HOME_ROW } from '$lib/catalog/home-options'
   import { tmdbCustomHomeRows } from '$lib/catalog/tmdb-custom-rows'
@@ -46,11 +46,14 @@
   import { homeBusy, warmRowsBelow } from '$lib/util/image-warm'
   import { idle } from '$lib/util/idle'
   import { startupAnimationPlaying } from '$lib/startup/animation'
-  import { extensionServiceSettings } from '$lib/extensions/manager'
   import { sourceProfiles } from '$lib/extensions/source-profiles'
   import { coverWidthFor } from '$lib/components/cards/SmallCard.svelte'
   import { densityScale, resolveRow } from '$lib/themes/presentation'
   import { anilistUserName, malToken, malUser } from '$lib/trackers/config'
+
+  // A source's settings sheet only opens for a screen that is not set up yet; the extension manager is
+  // browse-time code. Both stay off Home's boot path.
+  const loadExtensionServiceSettings = () => import('$lib/components/settings/ExtensionServiceSettings.svelte')
 
   // API 8: on a theme screen its entries replace the theme's Home (layout-state.ts homeLayoutFor).
   const activeThemeLayout = homeLayoutFor(openThemeScreen())
@@ -103,7 +106,8 @@
       sessionStorage.setItem(asked, '1')
     } catch { return }
     let live = true
-    extensionServiceSettings(sourcePackageOf(selection))
+    import('$lib/extensions/manager')
+      .then(({ extensionServiceSettings }) => extensionServiceSettings(sourcePackageOf(selection)))
       .then((document) => { if (live && sourceProfiles(document)) void goto('/app/source-profiles') })
       .catch(() => {})
     return () => { live = false }
@@ -403,5 +407,5 @@
 </div>
 {#if listMedia}<MediaListSheet media={listMedia} onclose={() => (listMedia = null)} />{/if}
 {#if sourceSetup && isSourceSelection($catalogProvider)}
-  <ExtensionServiceSettings id={sourcePackageOf($catalogProvider)} name={catalogLabel($catalogProvider)} onclose={closeSourceSetup} />
+  <Lazy load={loadExtensionServiceSettings} props={{ id: sourcePackageOf($catalogProvider), name: catalogLabel($catalogProvider), onclose: closeSourceSetup }} />
 {/if}

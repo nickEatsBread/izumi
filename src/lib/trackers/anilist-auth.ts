@@ -1,11 +1,25 @@
-import { fetch as httpFetch } from '@tauri-apps/plugin-http'
 import { get } from 'svelte/store'
+import { invokeNativeHttp } from '$lib/net/http'
 import {
   anilistToken, anilistClientId, anilistUserName, anilistUserAvatar,
   connectedTrackerProviders, forgetTrackerConnection, recordTrackerConnection,
 } from './config'
 import { anilistUser } from '$lib/anilist/account'
 import { captureLogin } from './oauth'
+
+/** One AniList GraphQL request, over the pooled native client like the app's other AniList traffic
+ *  (anilist/client.ts): the HTTP plugin opened a fresh connection for each of these. */
+async function graphql<T>(query: string, variables?: Record<string, unknown>, token?: string | null): Promise<T> {
+  const r = await invokeNativeHttp<{ status: number; body: string }>('http_post', {
+    url: 'https://graphql.anilist.co',
+    body: JSON.stringify({ query, variables }),
+    headers: {
+      'Content-Type': 'application/json', Accept: 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  }, { timeoutMs: 15_000 })
+  return JSON.parse(r.body) as T
+}
 
 export async function connectAniList() {
   const connectedBefore = connectedTrackerProviders()
@@ -29,12 +43,8 @@ export async function connectAniList() {
 export async function refreshAniListViewer(token = get(anilistToken)): Promise<void> {
   if (!token) return
   try {
-    const who = await httpFetch('https://graphql.anilist.co', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ query: 'query { Viewer { name avatar { large medium } } }' }),
-    })
-    const v = (await who.json() as { data?: { Viewer?: { name?: string; avatar?: { large?: string; medium?: string } } } }).data?.Viewer
+    const v = (await graphql<{ data?: { Viewer?: { name?: string; avatar?: { large?: string; medium?: string } } } }>(
+      'query { Viewer { name avatar { large medium } } }', undefined, token)).data?.Viewer
     if (!v) return
     if (v.name) anilistUserName.set(v.name)
     anilistUserAvatar.set(v.avatar?.large ?? v.avatar?.medium ?? '')
@@ -50,12 +60,8 @@ export async function refreshAniListAvatar(): Promise<void> {
   const manual = get(anilistUser)
   if (!manual) return
   try {
-    const r = await httpFetch('https://graphql.anilist.co', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ query: 'query ($n: String) { User(name: $n) { avatar { large medium } } }', variables: { n: manual } }),
-    })
-    const a = (await r.json() as { data?: { User?: { avatar?: { large?: string; medium?: string } } } }).data?.User?.avatar
+    const a = (await graphql<{ data?: { User?: { avatar?: { large?: string; medium?: string } } } }>(
+      'query ($n: String) { User(name: $n) { avatar { large medium } } }', { n: manual })).data?.User?.avatar
     anilistUserAvatar.set(a?.large ?? a?.medium ?? '')
   }
   catch { /* ignore */ }

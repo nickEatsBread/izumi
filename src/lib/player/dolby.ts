@@ -1,5 +1,5 @@
 import { addPluginListener, invoke, type PluginListener } from '@tauri-apps/api/core'
-import { get, writable } from 'svelte/store'
+import { get, writable, type Readable } from 'svelte/store'
 import {
   audioExclusive,
   audioOutputDevice,
@@ -368,9 +368,13 @@ let started = false
 let androidRouteListener: PluginListener | undefined
 /** Probe first so Auto never enables a codec from a filename guess, then keep the complete output
  * policy synchronized. The Android plugin emits another probe request when the routed device
- * changes; polling here also refreshes the live mpv output fields while playback is active. Only
- * those two route paths reopen the audio output; a settings change relies on mpv's own reopen. */
-export function startDolbySync(): () => void {
+ * changes. The probe is not free (it walks the audio routes, and rebuilds MediaCodecList on the
+ * Android UI thread), so between those requests it repeats only while `active`: a player is live,
+ * whose output fields the poll refreshes and the only time a re-detected route can be acted on. A
+ * player starting probes once more, so a route change since the last probe is caught at the moment
+ * it matters. Only a re-detected route and an explicit Recheck reopen the audio output; a settings
+ * change relies on mpv's own reopen. Returns the teardown. */
+export function startDolbySync(active: Readable<boolean>): () => void {
   if (started) return () => {}
   started = true
   void refreshDolbyCapabilities().then(() => applyDolbySettings())
@@ -385,11 +389,9 @@ export function startDolbySync(): () => void {
     if (!first) void applyDolbySettings()
   }))
   first = false
-  const timer = typeof window === 'undefined' ? undefined : window.setInterval(async () => {
-    // The probe rebuilds MediaCodecList and walks the audio routes on the Android UI thread. In
-    // the background (screen off, another app in front) nothing it could learn can be acted on,
-    // and a 10s wake-up for the whole app lifetime is battery for nothing; the route-change
-    // listener below still catches a device change the moment the app is visible again.
+  const poll = async () => {
+    // In the background (screen off, another app in front) nothing it could learn can be acted on.
+    // The route-change listener below still catches a device change once the app is visible again.
     if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
     const before = get(dolbyCapabilities)
     const after = await refreshDolbyCapabilities()
@@ -397,7 +399,18 @@ export function startDolbySync(): () => void {
       || JSON.stringify(before.audio) !== JSON.stringify(after.audio)) {
       await applyDolbySettings({ reload: true })
     }
-  }, 10_000)
+  }
+  let timer: number | undefined
+  // The store's first reading is not an edge: the probe above has just run.
+  let wasActive: boolean | undefined
+  unsubscribers.push(active.subscribe(($active) => {
+    const rising = wasActive === false && $active
+    wasActive = $active
+    // No clock at all while nothing plays: the wake-up itself is what a battery pays for.
+    if ($active && timer == null && typeof window !== 'undefined') timer = window.setInterval(poll, 10_000)
+    if (!$active && timer != null) { window.clearInterval(timer); timer = undefined }
+    if (rising) void refreshDolbyCapabilities().then(() => applyDolbySettings())
+  }))
   if (typeof window !== 'undefined' && !androidRouteListener) {
     void addPluginListener<{ reason?: string }>('mpv', 'dolby', async (event) => {
       const capabilities = await refreshDolbyCapabilities()
@@ -409,7 +422,7 @@ export function startDolbySync(): () => void {
   }
   return () => {
     for (const unsubscribe of unsubscribers) unsubscribe()
-    if (timer != null) clearInterval(timer)
+    if (timer != null) window.clearInterval(timer)
     const listener = androidRouteListener
     androidRouteListener = undefined
     void listener?.unregister().catch(() => {})

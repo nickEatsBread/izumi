@@ -49,7 +49,7 @@
   import CatalogBrandLogo from '$lib/components/catalog/CatalogBrandLogo.svelte'
   import Wordmark from '$lib/components/Wordmark.svelte'
   import HomeEditor from '$lib/components/catalog/HomeEditor.svelte'
-  import ReleaseSearchHome from '$lib/components/release-search/ReleaseSearchHome.svelte'
+  import Lazy from '$lib/components/Lazy.svelte'
   import HomeRowFrame from '$lib/components/catalog/HomeRowFrame.svelte'
   import HomeBlockView from '$lib/components/home/HomeBlockView.svelte'
   import HomeColumns from '$lib/components/home/HomeColumns.svelte'
@@ -57,6 +57,10 @@
   import { homeAsideWidth, homeBlocks, isBlockId } from '$lib/home/blocks'
   import { mediaHref } from '$lib/anilist/media'
   import { rankFeaturedMedia } from '$lib/catalog/featured-context'
+
+  // The search screen carries the whole release-resolve stack; a Home that is not searching for
+  // releases never needs it.
+  const loadReleaseSearchHome = () => import('$lib/components/release-search/ReleaseSearchHome.svelte')
 
   const client = getContextClient()
   // API 8: a theme screen (`/app/screen/<id>`) renders this page with its own entries in place of the
@@ -224,7 +228,7 @@
 {#if !$offlineMode && !searchMode && !themeScreen}<HomeEditor target={$catalogScreen} />{/if}
 
 {#if searchMode}
-  <ReleaseSearchHome />
+  <Lazy load={loadReleaseSearchHome} />
 {:else if $offlineMode}
   <!-- Offline: local-first Continue Watching + the downloaded-series library. No network fired. -->
   <div data-slot="home" data-variant="offline" class="space-y-4 pb-16 pt-2">

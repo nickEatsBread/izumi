@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { invoke } from '@tauri-apps/api/core'
+import { writable } from 'svelte/store'
 import {
   UNKNOWN_DOLBY_CAPABILITIES,
   classifyAudioOutput,
@@ -305,17 +306,17 @@ describe('Dolby output pushes around speed changes', () => {
     const { dolby, ui } = await freshDolby()
     let poll: (() => Promise<void>) | undefined
     let route: ((event: { reason: string }) => Promise<void>) | undefined
-    vi.stubGlobal('window', {
-      setInterval: (callback: () => Promise<void>) => { poll = callback; return 1 },
-      clearInterval: () => {},
-    })
+    const startClock = vi.fn((callback: () => Promise<void>) => { poll = callback; return 1 })
+    const stopClock = vi.fn()
+    vi.stubGlobal('window', { setInterval: startClock, clearInterval: stopClock })
     mocks.addPluginListener.mockImplementation(async (_plugin: string, _event: string, listener: (event: { reason: string }) => Promise<void>) => {
       route = listener
       return { unregister: vi.fn(async () => {}) }
     })
     let probe: Partial<DolbyCapabilities> = { audioConfidence: 'unknown' }
     mocks.invoke.mockImplementation(async (command: string) => (command === 'player_dolby_capabilities' ? probe : []))
-    const stop = dolby.startDolbySync()
+    const active = writable(false)
+    const stop = dolby.startDolbySync(active)
     await settle()
     expect(pushes().map((push) => push.reload)).toEqual([false])
 
@@ -325,26 +326,54 @@ describe('Dolby output pushes around speed changes', () => {
     await settle()
     expect(pushes().map((push) => push.reload)).toEqual([false, false, false])
 
+    // With nothing playing there is no clock to tick.
+    expect(startClock).not.toHaveBeenCalled()
+    active.set(true)
+    await settle()
+    // Playback starting probes once, straight away, and does not reopen the output for it.
+    expect(pushes().map((push) => push.reload)).toEqual([false, false, false, false])
+    expect(startClock).toHaveBeenCalledTimes(1)
+
     await poll!()
-    expect(pushes()).toHaveLength(3)
+    expect(pushes()).toHaveLength(4)
     probe = reported
     await poll!()
-    expect(pushes().map((push) => push.reload)).toEqual([false, false, false, true])
+    expect(pushes().map((push) => push.reload)).toEqual([false, false, false, false, true])
 
     await route!({ reason: 'audio-route-changed' })
-    expect(pushes().map((push) => push.reload)).toEqual([false, false, false, true, true])
+    expect(pushes().map((push) => push.reload)).toEqual([false, false, false, false, true, true])
 
     // The native HDR path's re-probe lands as mpv opens the file: no reopen there.
     await route!({ reason: 'native-dolby-vision-unavailable' })
-    expect(pushes().map((push) => push.reload)).toEqual([false, false, false, true, true, false])
+    expect(pushes().map((push) => push.reload)).toEqual([false, false, false, false, true, true, false])
 
     await dolby.applyDolbySettings({ reload: true })
     expect(pushes().at(-1)?.reload).toBe(true)
+
+    // Leaving playback stops the clock; the next playback starts a fresh one.
+    active.set(false)
+    expect(stopClock).toHaveBeenCalledWith(1)
+    active.set(true)
+    await settle()
+    expect(startClock).toHaveBeenCalledTimes(2)
+    expect(pushes().at(-1)?.reload).toBe(false)
     stop()
+    expect(stopClock).toHaveBeenCalledTimes(2)
   })
 
   it('has the Settings Recheck button ask for the reopen', () => {
     const page = readFileSync(fileURLToPath(new URL('../../routes/app/settings/playback/+page.svelte', import.meta.url)), 'utf8')
     expect(page).toContain('refreshDolbyCapabilities().then(() => applyDolbySettings({ reload: true }))')
+  })
+
+  it('runs the probe clock only while a player is live, and probes as the Playback page opens', () => {
+    // The probe walks the audio routes on the main thread (MediaCodecList on Android): not
+    // something to do every ten seconds of a browsing session. The one other reader of the
+    // capabilities, this Settings page, asks for its own reading as it opens.
+    const layout = readFileSync(fileURLToPath(new URL('../../routes/+layout.svelte', import.meta.url)), 'utf8')
+    expect(layout).toContain('startDolbySync(derived([playing, androidMpvActive], ([live, android]) => live || android))')
+    expect(layout).not.toMatch(/startDolbySync\(\)/)
+    const page = readFileSync(fileURLToPath(new URL('../../routes/app/settings/playback/+page.svelte', import.meta.url)), 'utf8')
+    expect(page).toContain('onMount(() => { void refreshDolbyCapabilities() })')
   })
 })

@@ -123,10 +123,28 @@ export const localTrackingKey = (media: Media): string => {
   return id != null ? `anilist:${media.type === 'MANGA' || media.catalog?.type === 'manga' ? 'manga' : 'anime'}:${id}` : mediaKey(media)
 }
 
+/** Every entry that shares a tracking key (a title and its catalog aliases), newest first, built in
+ *  one pass per library state. The store hands out a new state object for every change, so one pass
+ *  serves every lookup until the library changes again; before this, each card on a row scanned and
+ *  sorted the whole library, twice over (a row's own filter, then its progress). */
+const trackingIndex = new WeakMap<LocalLibraryState, Map<string, LocalMediaEntry[]>>()
+const noEntries: LocalMediaEntry[] = []
+
 const matchingTrackingEntries = (state: LocalLibraryState, media: Media): LocalMediaEntry[] => {
-  const key = localTrackingKey(media)
-  return Object.values(state.entries ?? {}).filter((entry) => localTrackingKey(entry.media) === key)
-    .sort((left, right) => right.updatedAt - left.updatedAt)
+  let index = trackingIndex.get(state)
+  if (!index) {
+    index = new Map()
+    for (const entry of Object.values(state.entries ?? {})) {
+      const key = localTrackingKey(entry.media)
+      const group = index.get(key)
+      if (group) group.push(entry)
+      else index.set(key, [entry])
+    }
+    // A stable sort keeps entries with one timestamp in the order the old scan produced them.
+    for (const group of index.values()) group.sort((left, right) => right.updatedAt - left.updatedAt)
+    trackingIndex.set(state, index)
+  }
+  return index.get(localTrackingKey(media)) ?? noEntries
 }
 
 export function localTrackingRemoved(state: LocalLibraryState, media: Media): boolean {

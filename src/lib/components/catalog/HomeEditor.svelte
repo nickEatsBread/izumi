@@ -8,7 +8,7 @@
   import { homeEditorInsertRequest, homeEditorOpen, insertHomeRow } from '$lib/catalog/home-editor'
   import type { CatalogHomeRowOption } from '$lib/catalog/types'
   import { tmdbCustomHomeRows } from '$lib/catalog/tmdb-custom-rows'
-  import BlockSettings from '$lib/components/home/BlockSettings.svelte'
+  import Lazy from '$lib/components/Lazy.svelte'
   import ThemeLayoutNotice from '$lib/components/home/ThemeLayoutNotice.svelte'
   import { activeThemeKey, activeThemeLayout } from '$lib/themes/layout-state'
   import { forkThemeHome, resolveThemeHome } from '$lib/home/theme-layout'
@@ -25,6 +25,9 @@
   import X from '@lucide/svelte/icons/x'
 
   let { target }: { target: CatalogHomeTarget } = $props()
+
+  // A block's settings sheet opens from a block's own control strip; it need not be loaded before that.
+  const loadBlockSettings = () => import('$lib/components/home/BlockSettings.svelte')
 
   let options = $state<CatalogHomeRowOption[]>([])
   let loading = $state(false)
@@ -229,6 +232,6 @@
   {/if}
 
   {#if $homeBlockSettingsId && $homeBlocks[$homeBlockSettingsId]}
-    <BlockSettings id={$homeBlockSettingsId} {target} rows={tabRows} onclose={() => homeBlockSettingsId.set(null)} />
+    <Lazy load={loadBlockSettings} props={{ id: $homeBlockSettingsId, target, rows: tabRows, onclose: () => homeBlockSettingsId.set(null) }} />
   {/if}
 {/if}

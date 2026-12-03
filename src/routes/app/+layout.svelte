@@ -69,7 +69,6 @@
   import { publishBackHint, startBackHint } from '$lib/nav/back'
   import { recordTrail } from '$lib/navigation/history-trail'
   import { isPadEvent } from '$lib/nav/pad-controls'
-  import { attachDownloadEvents } from '$lib/downloads/store'
   import { scheduleBootWork } from '$lib/util/boot-work'
   import { isAndroid, isMacOS, isMobile, isTv, initPlatform } from '$lib/platform'
   import { playerCoversWindow, shellNav, themePresentation } from '$lib/themes/runtime'
@@ -88,7 +87,9 @@
   import { deepLinkNotice, initDeepLinks } from '$lib/deep-links'
   import { initTorrentVpnToasts, torrentVpnNotice } from '$lib/player/direct-torrent'
   import { startExtensionUpdateChecks, extensionUpdateNotice } from '$lib/extensions/auto-update'
-  import UpdateToast from '$lib/components/shell/UpdateToast.svelte'
+  // The update toast renders nothing until an update is available, so its markup is not boot code
+  // either. Neither are the stores it is gated on: the services task below reads them.
+  const loadUpdateToast = () => import('$lib/components/shell/UpdateToast.svelte')
   // First-run setup is a one-time screen with five step components plus the transfer screen behind it; mount it lazily and
   // only while onboarding is incomplete, so a normal boot never loads that graph.
   import { onboardingComplete } from '$lib/settings/onboarding'
@@ -116,6 +117,7 @@
   let { children } = $props()
   const companionCatalogClient = getContextClient()
   let globalSearchMounted = $state(false)
+  let updateToastWanted = $state(false)
   let trailerDialogMounted = $state(false)
   let trailerPlayerMounted = $state(false)
   const androidWatchTarget = $derived.by(() => {
@@ -270,7 +272,9 @@
     initGameMode() // resolve gamescope/Deck fullscreen-touch mode once (drives chrome-hiding)
     void initNativeDrm() // Linux: protected streams play in izumi's own player
     void initModules() // optional native modules a pack asked for, downloading in the background
-    attachDownloadEvents() // wire download progress/done events + resume interrupted jobs (guarded, once)
+    // Wire download progress/done events + resume interrupted jobs (guarded, once). Nothing starts a
+    // download before this module loads, so it is not part of the boot chunk.
+    void import('$lib/downloads/store').then(({ attachDownloadEvents }) => attachDownloadEvents())
     // Plugins (beta): nothing loads unless the viewer switched them on in Settings. Lazy, so the
     // runtime stays out of the boot chunk.
     void import('$lib/plugins/host').then(({ initPlugins }) => initPlugins())
@@ -294,7 +298,8 @@
         { initCompanionSourceBridge, selectPendingCompanionSource },
         { createCompanionDetails, createCompanionPresentation, createCompanionSearch, createCompanionSnapshot, loadCompanionPlaybackMedia },
         { cancelPendingCompanionPlayback, companionPlaybackTarget },
-        { initAutoDownloads }, { initWatchTogether }, { initAiringNotifications }, { startUpdateChecks },
+        { initAutoDownloads }, { initWatchTogether }, { initAiringNotifications },
+        { startUpdateChecks, availableUpdate, updateDismissed },
       ] = await Promise.all([
         import('$lib/trackers/queue'), import('$lib/player/auto-incognito'), import('$lib/sync/client'),
         import('$lib/stremio/account-sync'), import('$lib/companion/client'), import('$lib/companion/source-bridge'),
@@ -350,6 +355,10 @@
       // Cross-platform update check: a delayed launch check + a 6h interval, always on (there's no
       // opt-out — a stale client is a support problem). Gated to packaged builds so dev never nags.
       if (!import.meta.env.DEV) serviceStops.push(startUpdateChecks())
+      // The toast mounts only while it has something to say. Its stores belong to the updater, so
+      // they are read from here: a static import of them would put the updater back on the boot chunk.
+      serviceStops.push(derived([availableUpdate, updateDismissed], ([update, dismissed]) => !!update && !dismissed)
+        .subscribe((wanted) => { updateToastWanted = wanted }))
       // Torn down while the imports were in flight: stop what just started.
       if (servicesStopped) for (const stop of serviceStops.splice(0)) stop()
     }, 800)
@@ -779,8 +788,9 @@
     {$extensionUpdateNotice}
   </div>
 {/if}
-<!-- Cross-platform update toast (available → downloading → ready); opt-in to apply. -->
-<UpdateToast />
+<!-- Cross-platform update toast (available → downloading → ready); opt-in to apply. Android's centred
+     dialog stays mounted: its own effect brings a hidden download back once it ends. -->
+{#if $isAndroid || updateToastWanted}<Lazy load={loadUpdateToast} />{/if}
 <!-- A pack runs its own setup (it ends onboarding when it finishes). -->
 {#if !$onboardingComplete && page.url.pathname !== '/app/companion-restore' && page.url.pathname !== '/app/pack'}<Lazy load={loadFirstRunSetup} />{/if}
 <!-- End-of-series rating; app-level so it works over either player, and it outlives the player so

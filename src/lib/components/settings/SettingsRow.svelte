@@ -16,6 +16,7 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import LearnMore from './LearnMore.svelte'
   import { controllerHides, controllerSurfaces, settingsControllerMode } from '$lib/settings/surface'
+  import { SETTINGS_SEARCH_INDEX } from '$lib/settings/search'
   import { describeRowFocusables } from '$lib/settings/row-description'
 
   let {
@@ -60,7 +61,7 @@
   } = $props()
   // Rows the index hides on a controller surface (hideOn 'tv' / 'gamemode', spec §5.6) render
   // nothing, so a row is hidden exactly where its search hit is.
-  const shown = $derived(!controllerHides(settingKey, $controllerSurfaces))
+  const shown = $derived(!controllerHides(settingKey, $controllerSurfaces, SETTINGS_SEARCH_INDEX))
   const large = $derived(size === 'lg')
   // Controller mode (spec §5.1): Learn more is no extra d-pad stop. Its text shows while the row has
   // focus (app.css [data-learn-more]) and describes the row's focusables for screen readers

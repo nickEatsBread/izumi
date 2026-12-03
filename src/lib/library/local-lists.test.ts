@@ -51,6 +51,38 @@ describe('device-local media lists', () => {
     expect(get(localLibrary).entries).toEqual({})
   })
 
+  it('answers a title and its catalog aliases from one pass per library, newest entry first', () => {
+    const alias = {
+      id: 0, catalog: { provider: 'kitsu', id: '77', type: 'anime' }, externalIds: { anilist: 42 }, title: { userPreferred: 'Fallback card' },
+    } as unknown as Media
+    const lists = [{ id: WATCHLIST_ID, name: 'Watchlist', createdAt: 0 }]
+    // The same title saved through two catalogs is one tracking key; the newer entry speaks.
+    localLibrary.set({
+      lists,
+      entries: {
+        'anilist:anime:42': { media, listIds: [], addedAt: 1, updatedAt: 5, tracking: { status: 'PLANNING', progress: 1 } },
+        'kitsu:anime:77': { media: alias, listIds: [], addedAt: 1, updatedAt: 9, tracking: { status: 'CURRENT', progress: 3 } },
+      },
+      queue: [],
+    })
+    for (const card of [media, alias]) expect(localTrackingForMedia(get(localLibrary), card)).toMatchObject({ status: 'CURRENT', progress: 3 })
+
+    // One timestamp for both: the first saved entry still wins, as the scan it replaces did.
+    localLibrary.set({
+      lists,
+      entries: {
+        'anilist:anime:42': { media, listIds: [], addedAt: 1, updatedAt: 7, tracking: { status: 'PLANNING' } },
+        'kitsu:anime:77': { media: alias, listIds: [], addedAt: 1, updatedAt: 7, tracking: { status: 'CURRENT' } },
+      },
+      queue: [],
+    })
+    expect(localTrackingForMedia(get(localLibrary), alias)?.status).toBe('PLANNING')
+
+    // The index belongs to one state object; every change hands out a new one and is seen at once.
+    saveLocalTracking(media, { status: 'PAUSED' }, 50)
+    expect(localTrackingForMedia(get(localLibrary), alias)).toMatchObject({ status: 'PAUSED' })
+  })
+
   it('backfills the Watchlist at the configured episode threshold', () => {
     syncWatchedHistoryToWatchlist({ 42: { media, progress: 2 } }, 3)
     expect(mediaIsInLocalList(get(localLibrary), media, WATCHLIST_ID)).toBe(false)

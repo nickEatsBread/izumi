@@ -18,7 +18,7 @@
   import { m } from '$lib/paraglide/messages.js'
   import ThemeNode from '$lib/components/themes/ThemeNode.svelte'
   import EpisodeDownload from './EpisodeDownload.svelte'
-  import { episodeDisplayModel } from '$lib/themes/host-model'
+  import { NO_DISPLAY_MODEL, episodeDisplayModel } from '$lib/themes/host-model'
   import { arrivalDayText, episodeNameText, episodeNoText, episodeRatingText, upcomingText } from '$lib/themes/episode-fields'
   import type { EpisodeTileKind } from './episode-tile'
   import type { ThemeNode as EpisodeThemeNode } from '$lib/themes/presentation'
@@ -84,20 +84,22 @@
   // else the episode metadata's air day.
   const arrival = $derived(released ? undefined : arrivalDayText(
     media.airingSchedule?.nodes?.find((node) => node.episode === ep)?.airingAt ?? (isNext ? next?.airingAt : undefined), meta?.airDate))
-  const themeModel = $derived(episodeDisplayModel(media, ep, meta, {
-    episodeTitle: labels.primary || `Episode ${ep}`,
-    // The real title alone (no "Episode N" stand-in), so a template can tell the two apart.
-    episodeName: episodeNameText(ep, meta?.title, spoiler),
-    ...(labels.concealSecondary ? { description: '' } : {}),
-    still: img || cover(media),
-    progress: pct,
-    score: rating ?? undefined,
-    episodeNo: episodeNoText(ep, meta?.abs, $absoluteEpisodeNumbers),
-    watched: trackedDone ? 'Watched' : undefined,
-    filler: filler ? 'Filler' : undefined,
-    rating: episodeRatingText(meta?.rating, released),
-    upcoming: upcomingText(released, arrival),
-  }))
+  // Built only for a card a theme templates. Without one nothing reads the model, and an episode
+  // grid has better uses for the main thread than a display model per card.
+  const themeModel = $derived(themeCard ? episodeDisplayModel(media, ep, meta, {
+      episodeTitle: labels.primary || `Episode ${ep}`,
+      // The real title alone (no "Episode N" stand-in), so a template can tell the two apart.
+      episodeName: episodeNameText(ep, meta?.title, spoiler),
+      ...(labels.concealSecondary ? { description: '' } : {}),
+      still: img || cover(media),
+      progress: pct,
+      score: rating ?? undefined,
+      episodeNo: episodeNoText(ep, meta?.abs, $absoluteEpisodeNumbers),
+      watched: trackedDone ? 'Watched' : undefined,
+      filler: filler ? 'Filler' : undefined,
+      rating: episodeRatingText(meta?.rating, released),
+      upcoming: upcomingText(released, arrival),
+    }) : NO_DISPLAY_MODEL)
 
   const dlPct = $derived(dl && dl.bytes ? Math.round((dl.downloaded / dl.bytes) * 100) : 0)
   const dling = $derived(!!dl && (dl.status === 'downloading' || dl.status === 'paused') && !!dl.bytes)

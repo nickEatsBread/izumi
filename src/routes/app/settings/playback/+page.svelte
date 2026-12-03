@@ -37,9 +37,13 @@
   import HotkeyBindings from '$lib/components/settings/HotkeyBindings.svelte'
   import ControllerMap from '$lib/components/settings/ControllerMap.svelte'
   import { m } from '$lib/paraglide/messages.js'
-  import { tick } from 'svelte'
+  import { tick, onMount } from 'svelte'
   import { handFocusBack } from '$lib/nav/focus-memory'
   import Check from '@lucide/svelte/icons/check'
+
+  // The route probe repeats only while a player is live (player/dolby.ts startDolbySync), so this
+  // page asks for its own reading as it opens; Recheck asks again.
+  onMount(() => { void refreshDolbyCapabilities() })
 
   const shown = (id: PlayerControlId) => !$playerHiddenControls.includes(id)
   function toggleControl(id: PlayerControlId) {

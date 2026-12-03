@@ -72,6 +72,45 @@ describe('app layout mounting', () => {
     expect(layout).not.toContain('<GlobalSearch />')
   })
 
+  it('mounts the update toast only once there is something to say', () => {
+    // The toast is purely store-driven, so gating it on those stores is safe (the rule at the top of
+    // this file). Android's centred dialog stays mounted: its own effect brings a hidden download
+    // back once it ends, which a gated mount would never see.
+    const toast = readFileSync(fileURLToPath(new URL('../../lib/components/shell/UpdateToast.svelte', import.meta.url)), 'utf8')
+    const dialog = readFileSync(fileURLToPath(new URL('../../lib/components/shell/UpdateDialog.svelte', import.meta.url)), 'utf8')
+    expect(layout).toContain("const loadUpdateToast = () => import('$lib/components/shell/UpdateToast.svelte')")
+    expect(layout).toContain('{#if $isAndroid || updateToastWanted}<Lazy load={loadUpdateToast} />{/if}')
+    expect(layout).not.toContain('import UpdateToast from')
+    expect(layout).not.toContain('<UpdateToast />')
+    // The gate reads the updater's stores from the services task, where the updater is already a
+    // dynamic import (layout-boot-services.test.ts keeps it off the boot chunk).
+    expect(layout).toContain('derived([availableUpdate, updateDismissed], ([update, dismissed]) => !!update && !dismissed)')
+    expect(layout).not.toMatch(/^import \{[^}]*\} from '\$lib\/updater'/m)
+    for (const source of [toast, dialog]) {
+      expect(source).not.toContain('onMount')
+      expect(source).not.toMatch(/\blisten\(/)
+    }
+  })
+
+  it('loads the download store as the shell mounts, not in the boot chunk', () => {
+    // attachDownloadEvents is the only user, and nothing can start a download before it has run.
+    expect(layout).not.toMatch(/^import \{ attachDownloadEvents \} from/m)
+    expect(layout).toContain("import('$lib/downloads/store').then(({ attachDownloadEvents }) => attachDownloadEvents())")
+  })
+
+  it('opens every window on the prerendered Home page, so its chunks preload from the HTML', () => {
+    // Tauri's asset protocol answers `app/home` with `app/home.html` when the build wrote one, and
+    // with the root fallback otherwise. The fallback lists no Home chunk, so the webview would find
+    // them one import at a time. The two facts only pay off together.
+    const home = readFileSync(fileURLToPath(new URL('./home/+page.ts', import.meta.url)), 'utf8')
+    expect(home).toContain('export const prerender = true')
+    // Android keeps its config-defined window; the desktop window is built in code.
+    const android = readFileSync(fileURLToPath(new URL('../../../src-tauri/tauri.android.conf.json', import.meta.url)), 'utf8')
+    expect(android).toContain('"url": "app/home"')
+    const desktop = readFileSync(fileURLToPath(new URL('../../../src-tauri/src/lib.rs', import.meta.url)), 'utf8')
+    expect(desktop).toContain('WebviewUrl::App("app/home".into())')
+  })
+
   it('warms the embedded mpv core only after first paint or explicit play intent', () => {
     const playerBoot = layout.slice(
       layout.indexOf("scheduleBootWork('player'"),

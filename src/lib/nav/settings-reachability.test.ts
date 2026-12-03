@@ -33,6 +33,8 @@ const EXTRAS = [
   'src/lib/components/themes/ThemeInstallPreview.svelte',
   'src/lib/components/catalog/HomeEditor.svelte',
   'src/lib/components/catalog/HomeRowFrame.svelte',
+  // Mounted by HomeEditor through Lazy (a dynamic import the closure above does not follow).
+  'src/lib/components/home/BlockSettings.svelte',
   'src/lib/components/settings/ThemeStudio.svelte',
   'src/routes/app/nuvio/+page.svelte',
 ]

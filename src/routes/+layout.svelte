@@ -5,12 +5,14 @@
   import { setContextClient } from '@urql/svelte'
   import { anilist } from '$lib/anilist/client'
   import { onMount } from 'svelte'
-  import { get } from 'svelte/store'
+  import { derived, get } from 'svelte/store'
   import { invoke } from '@tauri-apps/api/core'
   import { getCurrentWindow } from '@tauri-apps/api/window'
   import { startQualitySync } from '$lib/player/quality'
   import { startEnhancementSync } from '$lib/player/enhancements'
   import { startDolbySync } from '$lib/player/dolby'
+  import { playing } from '$lib/player/session'
+  import { androidMpvActive } from '$lib/player/android-mpv'
   import { startThemeSync } from '$lib/theme'
   import { initPlatform } from '$lib/platform'
   import { scheduleBootWork } from '$lib/util/boot-work'
@@ -51,7 +53,9 @@
     document.documentElement.dir = getTextDirection()
     startQualitySync()
     startEnhancementSync()
-    const stopDolbySync = startDolbySync()
+    // The capability probe walks the audio routes on the main thread, so it repeats only while a
+    // player is live, and once more as playback starts (see startDolbySync).
+    const stopDolbySync = startDolbySync(derived([playing, androidMpvActive], ([live, android]) => live || android))
     // Keep the DHT bootstrap away from the first paint. A Play action promotes this task, so a fast
     // user never waits for the speculative delay; ordinary launches get a quiet shell first.
     void scheduleBootWork('torrent', async () => {
