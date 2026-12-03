@@ -4,6 +4,7 @@ import {
   browseJvmCatalogSource,
   detailJvmCatalogSource,
   installedJvmCatalogSources,
+  type JvmCallPriority,
   type JvmCatalogSource,
   type JvmSourceFilter,
 } from '$lib/extensions/manager'
@@ -223,11 +224,14 @@ async function sourcePage(
   signal?: AbortSignal,
   query = '',
   filters?: JvmSourceFilter[],
+  priority: JvmCallPriority = 'page',
 ): Promise<{ media: Media[]; hasNextPage: boolean }> {
   throwIfAborted(signal)
-  const result = filters || signal
-    ? await browseJvmCatalogSource(source.id, method, page, query, filters, signal)
-    : await browseJvmCatalogSource(source.id, method, page, query)
+  const result = priority !== 'page'
+    ? await browseJvmCatalogSource(source.id, method, page, query, filters, signal, priority)
+    : filters || signal
+      ? await browseJvmCatalogSource(source.id, method, page, query, filters, signal)
+      : await browseJvmCatalogSource(source.id, method, page, query)
   throwIfAborted(signal)
   return {
     media: result.list.flatMap((raw) => {
@@ -265,7 +269,8 @@ async function homeSourcePage(
     controller.abort()
   }, timeoutMs)
   try {
-    const page = await sourcePage(request.source, request.method, 1, controller.signal)
+    // A Home row is nobody's next page: a listing being scrolled goes ahead of it in the bridge.
+    const page = await sourcePage(request.source, request.method, 1, controller.signal, '', undefined, 'background')
     // Aniyomi extensions choose their own page size; several return 25-30 full-resolution
     // posters while Izumi's native Home providers return about 20. Mounting two unbounded rows
     // for every enabled source made WebView2 decode hundreds of large posters at once and could
@@ -295,8 +300,8 @@ async function enrichHero(media: Media[], signal?: AbortSignal): Promise<Media[]
       thumbnail_url: identity.cover ?? '',
     }
     const raw = signal
-      ? await detailJvmCatalogSource(identity.sourceId, request, signal)
-      : await detailJvmCatalogSource(identity.sourceId, request)
+      ? await detailJvmCatalogSource(identity.sourceId, request, signal, 'background')
+      : await detailJvmCatalogSource(identity.sourceId, request, undefined, 'background')
     const mapped = mapJvmCatalogMedia(raw, {
       id: identity.sourceId,
       name: item.catalog?.sourceName ?? '',

@@ -211,7 +211,12 @@
           </div>
         {/key}
         {#if loading}
-          <p data-part="browse.more" class="mt-6 text-center text-sm text-muted-foreground">Loading more…</p>
+          <!-- The page on its way, as the cards it becomes. The next page is asked for about a page
+               early, so a fling lands on placeholders where the listing stops, not on a bare end. -->
+          <div data-part="browse.more" data-variant="grid" data-state="loading" aria-hidden="true"
+               class="mt-5 grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] sm:gap-x-5">
+            {#each skeletons as _}<div class="aspect-[2/3] w-full rounded-md skeloader"></div>{/each}
+          </div>
         {:else if error}
           <div data-part="browse.more" data-state="error" class="mt-6 flex flex-wrap items-center justify-center gap-3 text-sm text-muted-foreground">
             Couldn't load more: {error}

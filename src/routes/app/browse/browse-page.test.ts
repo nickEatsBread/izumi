@@ -21,12 +21,15 @@ describe('Browse page', () => {
     expect(page).toContain('browseKey(selection, activeSort, activeGenre, $showAdult)')
   })
 
-  it("reuses the search grid's cards, pages near the end and says so", () => {
+  it("reuses the search grid's cards, pages near the end and shows the page on its way", () => {
     expect(page).toContain("setContext(CARD_FAMILY, 'search')")
     expect(page).toContain('<SmallCard media={item} fill reserveTitleLines />')
     expect(page).toContain('part="browse.grid"')
     expect(page).toContain('onEndReached={loadAtEnd}')
-    expect(page).toContain('Loading more…')
+    // A page being fetched is drawn as the cards it becomes, where a fling lands.
+    const tail = page.slice(page.indexOf('{#if loading}'), page.indexOf('{:else if error}', page.indexOf('{#if loading}')))
+    expect(tail).toContain('data-part="browse.more" data-variant="grid" data-state="loading"')
+    expect(tail).toContain('skeloader')
   })
 
   it('shows empty and error states with Retry in place of a blank page', () => {

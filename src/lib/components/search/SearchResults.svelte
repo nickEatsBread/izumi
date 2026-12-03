@@ -147,7 +147,6 @@
     getKey={(m) => m.id}
     className="grid grid-cols-1 gap-1.5"
     itemClassName="min-w-0"
-    endThresholdPx={1000}
     onEndReached={maybeLoad}
   >
     {#snippet children(m)}
@@ -182,7 +181,6 @@
     items={media}
     getKey={(m) => m.id}
     className="grid grid-cols-3 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(152px,1fr))] sm:gap-3"
-    endThresholdPx={1000}
     onEndReached={maybeLoad}
   >
     {#snippet children(m)}
