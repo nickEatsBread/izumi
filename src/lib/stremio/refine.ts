@@ -7,6 +7,7 @@ import {
   isEpisodeExtra,
   isStandaloneMovie,
   namesOnlyTheTitle,
+  namesOnlyTheTitleBase,
   selfDeclaredOtherProduction,
   wrongFranchiseSeason,
 } from './relevance'
@@ -76,7 +77,10 @@ export function refineStreams(media: Media, raw: Stream[]): Refined {
   // otherwise make its franchise word alone ("Naruto") an exact title of the film.
   const native = media.title.native?.trim()
   const wantedTitles = [...sourceTitleAliases(media), ...(native && !/[a-z]/i.test(native) ? [native] : [])]
-  const animeYear = media.startDate?.year ?? undefined
+  // A record with no start date still has a year: its season's, or its release date's. Without
+  // one the year gate below is off, and any older film sharing the title played.
+  const releaseYear = Number(media.releaseDate?.slice(0, 4)) || undefined
+  const animeYear = media.startDate?.year ?? media.seasonYear ?? releaseYear
   // Long-running absolute-numbered anime (One Piece, Naruto, Conan…) ship as
   // "One Piece - 001", never scene "S01E01" — so any SxxExx file is a different
   // production (the live action / a remake). airedTotal covers ongoing shows whose
@@ -119,6 +123,10 @@ export function refineStreams(media: Media, raw: Stream[]): Refined {
     // `high` is a source-declared confidence value, not an independently verified guarantee. An
     // explicit year/production/shape contradiction therefore still wins over that claim.
     if (likelyOtherProduction(s, animeYear, absoluteNumbered, wantedTitles)) return 'other-production'
+    // A film asked for by a title with more to it ("Dune: Part Three"), answered by a release whose
+    // whole title is the start of it ("Dune.2160p.UHD.BluRay"): another film in the franchise. The
+    // year gate cannot tell when its name carries no year.
+    if (!isSeries && namesOnlyTheTitleBase(s, wantedTitles)) return 'other-production'
     if (isEpisodeExtra(s)) return 'episode-extra'
     // The add-on may put the trailer marker only on a second title line or in its description.
     if (isSupplementalVideo(s, wantedTitles[0] ?? '')) return 'episode-extra'

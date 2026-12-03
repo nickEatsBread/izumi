@@ -40,6 +40,15 @@ describe('refineStreamsLite', () => {
     expect(r.rejectedCount).toBe(1)
   })
 
+  it('rejects the base title of a longer film title, as the app does', () => {
+    const r = refineStreamsLite({ titles: ['Dune: Part Three'], streamType: 'movie' }, [
+      named('Dune.2160p.UHD.BluRay.REMUX.mkv'),
+      named('Dune.Part.Three.2026.1080p.WEB-DL.mkv'),
+    ])
+    expect(r.kept.map((s) => s.behaviorHints?.filename)).toEqual(['Dune.Part.Three.2026.1080p.WEB-DL.mkv'])
+    expect(r.rejectedCount).toBe(1)
+  })
+
   it('rejects trailers and extras regardless of title match', () => {
     const r = refineStreamsLite(movie, [
       named('Example.Film.2026.1080p.mkv'),

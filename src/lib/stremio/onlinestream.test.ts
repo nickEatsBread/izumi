@@ -210,6 +210,40 @@ describe('pickSearchResult', () => {
     expect(searchTitleScore('Jujutsu Kaisen 2nd Season', ['Jujutsu Kaisen'])).toBe(0)
   })
 
+  it('tells a sequel by its number, however the number is written', () => {
+    // A film that is not out yet: sites answer with the earlier films of its franchise.
+    const dune = ['Dune: Part Three', 'Dune: Part Three 2026', 'Dune: Part Three Movie', 'Dune: Part Three Movie 2026']
+    expect(searchTitleScore('Dune: Part Two', dune)).toBe(0)
+    expect(searchTitleScore('Dune: Part One', dune)).toBe(0)
+    expect(searchTitleScore('Dune Part 2', dune)).toBe(0)
+    expect(searchTitleScore('Dune Part Two (2024)', dune)).toBe(0)
+    expect(searchTitleScore('Dune', dune)).toBe(0)
+    expect(pickSearchResult([
+      { id: 'old', title: 'Dune' },
+      { id: 'two', title: 'Dune: Part Two' },
+      { id: 'next', title: 'Dune: Part Three' },
+    ], dune)?.id).toBe('next')
+    // The same number in another spelling is the same production.
+    expect(searchTitleScore('Dune Part 3', dune)).toBeGreaterThan(0)
+    expect(searchTitleScore('Date A Live 4', ['Date A Live IV'])).toBeGreaterThan(0)
+    expect(searchTitleScore('Mob Psycho 100 2', ['Mob Psycho 100 II'])).toBeGreaterThan(0)
+    // Nor does an earlier season stand in for the one asked for.
+    expect(searchTitleScore('Mob Psycho 100', ['Mob Psycho 100 II'])).toBe(0)
+    expect(searchTitleScore('Re:Zero kara Hajimeru Isekai Seikatsu', ['Re:Zero kara Hajimeru Isekai Seikatsu 2'])).toBe(0)
+    expect(searchTitleScore('Re:Zero kara Hajimeru Isekai Seikatsu 2', ['Re:Zero kara Hajimeru Isekai Seikatsu'])).toBe(0)
+  })
+
+  it('does not read a season number into a title that has none, since sites number seasons themselves', () => {
+    expect(searchTitleScore('To Aru Kagaku no Railgun 3', ['To Aru Kagaku no Railgun T'])).toBeGreaterThan(0)
+    expect(searchTitleScore('Fruits Basket 3', ['Fruits Basket: The Final'])).toBeGreaterThan(0)
+  })
+
+  it('leaves a lone I, V or X to the words, and reads no number into it', () => {
+    expect(searchTitleScore('Spy x Family', ['Spy x Family'])).toBe(1000)
+    expect(searchTitleScore('Spy×Family', ['Spy x Family'])).toBe(1000)
+    expect(searchTitleScore('Date A Live 5', ['Date A Live V'])).toBe(1000)
+  })
+
   it('accepts exact aliases and harmless provider presentation suffixes', () => {
     expect(searchTitleScore('Sousou no Frieren', ['Frieren: Beyond Journey’s End', 'Sousou no Frieren'])).toBeGreaterThan(0)
     expect(searchTitleScore('Bleach (Dub)', ['Bleach'])).toBeGreaterThan(0)

@@ -591,6 +591,51 @@ export function namesOnlyTheTitle(stream: Stream, wanted: string[]): boolean {
   return !!bare && wanted.some((alias) => norm(alias) === bare)
 }
 
+/** A film asked for by a title with more to it ("Dune: Part Three"), answered by a release whose
+ *  whole title is the start of that title and nothing more ("Dune.2160p.UHD.BluRay"): another film
+ *  in the franchise, and with no year in its name the year gate cannot tell. relevant() keeps such
+ *  a release as a short-title release, as it must for "Dr STONE S04E25" under "Dr. Stone: Science
+ *  Future"; only a series is released under a shorthand. Anything else the name says in the title's
+ *  place — more of the title — is not the title alone. A number is the title naming its sequel,
+ *  part or film ("Evangelion 1.0", "Rocky IV"): said, the release has said which one it is, and a
+ *  year is left to the year gate. Numbered episodes and batches are not films and never qualify. */
+export function namesOnlyTheTitleBase(stream: Stream, wanted: string[]): boolean {
+  const name = unglue(nameOf(stream))
+  if (EPISODE_MARKER.test(name) || BATCH_MARKER.test(name)) return false
+  const run = titleRun(name)
+  if (!run.length || run.some(isNumeral)) return false
+  const titles = wanted.map(titleRun)
+  const same = (tokens: string[]) => tokens.length === run.length && run.every((token, index) => token === tokens[index])
+  return titles.some((tokens) => tokens.length > run.length && run.every((token, index) => token === tokens[index]))
+    && !titles.some(same)
+}
+
+// A number as a title writes it: digits, or a Roman numeral of two letters or more. "V" and "X"
+// alone are letters as often as numbers and are left to the words.
+const NUMERAL = /^\d+$|^(?:ii|iii|iv|vi|vii|viii|ix|xi|xii|xiii|xiv|xv|xvi|xvii|xviii|xix|xx)$/
+const isNumeral = (token: string) => NUMERAL.test(token)
+
+/** The words of a name that are its title: from its start, past a [Group] tag, up to the first
+ *  release term. Numbers stay: a year or a part number in the title's place is title too. */
+function titleRun(name: string): string[] {
+  const bare = name.replace(/^\s*\[[^\]]*\]\s*/, '').replace(SOURCE_HOST_PREFIX, '')
+  const out: string[] = []
+  for (const token of lexicalTitleTokens(bare)) {
+    if (RELEASE_JUNK.test(token) || HEAD_JUNK.test(token) || SCENE_CODE.test(token)) break
+    out.push(token)
+  }
+  return out
+}
+
+/** The words a name claims as its title, read up to its first episode marker ("Dune: Part Two —
+ *  Episode 1" claims "Dune: Part Two"). A numbered part is a title's own ("Dune Part 3"), so the
+ *  title runs on past it. */
+export function claimedTitleTokens(name: string): string[] {
+  const bare = unglue(name)
+  const cut = bare.search(EPISODE_MARKER)
+  return titleRun(cut >= 0 ? bare.slice(0, cut) : bare)
+}
+
 // Episode numbering the markers above cannot read, every form taken from files this rule used to
 // drop as films: about one row in thirteen of a saved corpus of real add-on rows, none of them a
 // film. It only keeps a file out of the film bucket and never rejects anything, so it may be
