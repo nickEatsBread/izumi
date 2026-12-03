@@ -116,6 +116,21 @@ describe('Android UI contracts', () => {
     expect(native).toContain('playerContainer.pivotX = pivotWidth / 2f')
   })
 
+  it('never carries a docked pull over to the next title', () => {
+    // The pull store outlives AndroidPlayer. A player closed while docked used to leave it at 1, and
+    // the next video's watch page opened faded out and shifted down: black where its details go.
+    // A Windows checkout hands these files over with CRLF; the contract is about the lines.
+    const lines = (source: string) => source.replace(/\r\n/g, '\n')
+    const play = lines(read(new URL('../../stremio/play.ts', import.meta.url)))
+    expect(preparing).toContain('const pull = $derived(mini ? $androidMiniPull : RESTED_PULL)')
+    const teardown = lines(player).slice(lines(player).indexOf('async function close()'), lines(player).indexOf('let viewportGeneration = 0'))
+    expect(teardown).toContain('androidMiniPull.set({ progress: 0, shiftY: 0 })')
+    // Batched with the flag and the active flag, so the page never shows between the three.
+    expect(teardown.indexOf('androidMiniPull.set(')).toBeGreaterThan(teardown.indexOf('closing = false'))
+    expect(teardown.indexOf('androidMiniPull.set(')).toBeLessThan(teardown.lastIndexOf('androidMpvActive.set(false)'))
+    expect(play).toContain('if (!options.keepMini) {\n          androidMiniPlayer.set(false)\n          androidMiniPull.set({ progress: 0, shiftY: 0 })')
+  })
+
   it('keeps stale drag transforms out of Android system PiP', () => {
     expect(player).toContain('async function drainPullTransforms()')
     expect(player).toContain('await drainPullTransforms()')

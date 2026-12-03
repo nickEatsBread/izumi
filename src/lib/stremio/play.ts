@@ -159,7 +159,7 @@ import { requestSeriesRating } from '$lib/player/series-rating'
 import {
   hasEmbeddedPlayer, embeddedCoreFailed, prepareEmbeddedPlayer, mpvLoad, mpvCommand, androidMpvActive, androidMiniPlayer, mpvState, startMpvEvents,
   confirmedNativeAndroidAudioRoute, inspectAndroidMediaSource, nativeAndroidAudioRoute,
-  androidStreamInfo, waitForMpvFirstFrame,
+  androidStreamInfo, waitForMpvFirstFrame, androidMiniPull,
 } from '$lib/player/android-mpv'
 import { waitForRecoveryFirstFrame, type RecoveryFirstFrameResult } from '$lib/player/recovery-first-frame'
 import { cancelPendingCompanionPlayback, hasPendingCompanionPlayback, startPendingCompanionCast } from '$lib/companion/playback'
@@ -3664,7 +3664,11 @@ export async function playStream(
         // A fresh play opens the full watch page; a prior in-app mini-player must not leak into it.
         // An in-place advance (next, previous, auto-advance) is the one exception: a docked
         // mini-player stays docked and changes episode under the bar, as a music app's would.
-        if (!options.keepMini) androidMiniPlayer.set(false)
+        // The pull store goes with the flag: one left docked fades the new title's watch page out.
+        if (!options.keepMini) {
+          androidMiniPlayer.set(false)
+          androidMiniPull.set({ progress: 0, shiftY: 0 })
+        }
         androidMpvActive.set(true)
         rememberSuccess()
         frameTracePending = true

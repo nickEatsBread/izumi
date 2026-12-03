@@ -2179,6 +2179,11 @@
       // state until a force-quit — the "black app with dead navigation" bug.
       closing = false
       androidMiniPlayer.set(false)
+      // Closed while docked, the pull store is still at its docked value. The watch page kept it:
+      // with the mini flag gone it was no longer display:none, only faded to opacity 0 and shifted
+      // down, so the next video opened on a player with black where its details should be, until a
+      // drag down and back up rewrote the store.
+      androidMiniPull.set({ progress: 0, shiftY: 0 })
       androidMpvActive.set(false)
       // Session-scoped by contract: the user's settings style, and the player's own position and
       // size, return on the next play.
