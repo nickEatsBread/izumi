@@ -23,6 +23,7 @@
   import { CARD_FAMILY } from '$lib/themes/presentation'
   import { filteredCloseMatches } from '$lib/search/close-matches'
   import { hasStrongMatch } from '$lib/search/global-search'
+  import { anilistResults } from '$lib/search/results-cache'
 
   setContext(CARD_FAMILY, 'search')
 
@@ -35,6 +36,8 @@
   let loading = $state(false)
   let error = $state('')
   const seen = new Set<number>()
+  // The results this search had when the page was last left this session.
+  const cacheKey = $derived(JSON.stringify(filters) + '|' + $showAdult)
   // The query close matches were added for, and whether that lookup is still running.
   let closeFor = $state('')
   let lookingClose = $state(false)
@@ -83,6 +86,7 @@
       for (const m of batch) if (!seen.has(m.id)) { seen.add(m.id); media.push(m); added++ }
       hasNext = nextPage
       page += 1
+      remember()
       if (firstTextPage && !hasStrongMatch(batch, filters.search ?? '')) void addCloseMatches()
       // A whole page can consist of adult titles or duplicates shared by production and voice
       // credits. Keep paging rather than mistaking that filtered page for the end of the profile.
@@ -118,6 +122,7 @@
       for (const item of found) seen.add(item.id)
       media.unshift(...found)
       closeFor = filters.search?.trim() ?? ''
+      remember()
     } catch {
       // Abandoned with this page, or unreachable: AniList's own results stand.
     } finally {
@@ -125,11 +130,28 @@
     }
   }
 
+  /** Keep the search as far as it has loaded, for the page it is left for and returned from. */
+  function remember() {
+    anilistResults.set(cacheKey, { media: $state.snapshot(media), page, hasNext, closeFor })
+  }
+
   function maybeLoad() {
     if (hasNext && !loading) loadMore()
   }
   onMount(() => {
-    void loadMore()
+    // Back to this search: every page it had, drawn at once, where a first page fetched again
+    // left the page too short for the position it was left at. The grid asks for the page after
+    // them when its end comes near.
+    const kept = anilistResults.get(cacheKey)
+    if (kept) {
+      media = [...kept.media]
+      page = kept.page
+      hasNext = kept.hasNext
+      closeFor = kept.closeFor
+      for (const item of kept.media) seen.add(item.id)
+    } else {
+      void loadMore()
+    }
     return () => lifetime.abort()
   })
 </script>
@@ -139,7 +161,10 @@
   <p class="mb-3 text-sm text-muted-foreground">Showing close matches for “{closeFor}”.</p>
 {/if}
 {#if $browseLayout === 'list'}
-  <!-- List: a vertical run of compact rows (small cover + title + meta) — denser, text-forward. -->
+  <!-- List: a vertical run of compact rows (small cover + title + meta) — denser, text-forward.
+       No `browse-render-*` containment on either variant: the grid is virtualised and draws only
+       rows near the viewport, and a contained card stands at its placeholder height for a frame
+       after it is drawn, which stretched a search returned to and moved its restored scroll. -->
   <VirtualGrid
     part="search.grid"
     variant="list"
@@ -151,7 +176,7 @@
   >
     {#snippet children(m)}
       <a href={`/app/anime/${m.id}`} data-focusable onclick={() => { rememberDetail(m); h.tap() }}
-         class="browse-render-list-item load-in flex w-full items-center gap-3 rounded-lg p-2 transition-[color,background-color,transform] active:bg-accent hover:bg-secondary {$isAndroid ? 'android-row-press' : ''}">
+         class="load-in flex w-full items-center gap-3 rounded-lg p-2 transition-[color,background-color,transform] active:bg-accent hover:bg-secondary {$isAndroid ? 'android-row-press' : ''}">
         <img src={cover(m)} alt="" loading="lazy" decoding="async"
              class="aspect-[2/3] w-12 shrink-0 rounded-md bg-muted object-cover" />
         <div class="min-w-0 flex-1">
@@ -184,7 +209,7 @@
     onEndReached={maybeLoad}
   >
     {#snippet children(m)}
-      <div class="browse-render-grid-item"><SmallCard media={m} fill reserveTitleLines /></div>
+      <SmallCard media={m} fill reserveTitleLines />
     {/snippet}
   </VirtualGrid>
   {#if loading || (lookingClose && !media.length)}

@@ -1,3 +1,11 @@
+<script module lang="ts">
+  import type { JvmSourceFilter } from '$lib/extensions/manager'
+  // The filters each source was last given, and the defaults they change, for the session. Opening
+  // a title and coming back remounts this page, and filters read from the extension again arrive a
+  // bridge round trip after the results kept for them are looked up: the page came back unfiltered.
+  const jvmFilterMemory = new Map<string, { defaults: JvmSourceFilter[]; applied: JvmSourceFilter[] }>()
+</script>
+
 <script lang="ts">
   import { setContext, untrack } from 'svelte'
   import { page } from '$app/state'
@@ -20,7 +28,6 @@
     installedJvmCatalogSources,
     jvmCatalogSourceFilters,
     type JvmCatalogSource,
-    type JvmSourceFilter,
   } from '$lib/extensions/manager'
   import { changedJvmFilters } from '$lib/extensions/jvm-filters'
   import type { Media } from '$lib/anilist/types'
@@ -28,6 +35,7 @@
   import { m } from '$lib/paraglide/messages.js'
   import { CARD_FAMILY } from '$lib/themes/presentation'
   import { searchGridKeyboard } from '$lib/themes/runtime'
+  import { catalogResults } from '$lib/search/results-cache'
 
   setContext(CARD_FAMILY, 'search')
 
@@ -214,11 +222,19 @@
     jvmFilterDefaults = []
     if (!sourceId) return
     const abort = new AbortController()
-    jvmFiltersLoading = true
+    const remembered = jvmFilterMemory.get(sourceId)
+    const take = (defaults: JvmSourceFilter[], applied: JvmSourceFilter[]) => {
+      jvmFilterDefaults = structuredClone(defaults)
+      jvmFilters = structuredClone(applied)
+      jvmFilterMemory.set(sourceId, { defaults: structuredClone(defaults), applied: structuredClone(applied) })
+    }
+    // The filters this source was last given go straight back, so the results kept for them are
+    // found at once. The extension's own list is still read again, in case it changed under us.
+    if (remembered) take(remembered.defaults, remembered.applied)
+    jvmFiltersLoading = !remembered
     void jvmCatalogSourceFilters(sourceId, abort.signal).then((filters) => {
-      if (abort.signal.aborted) return
-      jvmFilterDefaults = structuredClone(filters)
-      jvmFilters = structuredClone(filters)
+      if (abort.signal.aborted || (remembered && JSON.stringify(remembered.defaults) === JSON.stringify(filters))) return
+      take(filters, filters)
     }).catch(() => {}).finally(() => {
       if (!abort.signal.aborted) jvmFiltersLoading = false
     })
@@ -234,22 +250,27 @@
   $effect(() => {
     void requestKey
     const abort = new AbortController()
+    // The results this request had when the page was last left this session.
+    const kept = catalogResults.get(requestKey)
     // loadMore reads and writes loading/hasNext. Keep those reads outside this effect's dependency
     // graph or the initial request invalidates itself, repeatedly discarding slower TMDB results.
     untrack(() => {
       requestAbort?.abort()
       requestAbort = abort
-      media = []
+      media = kept ? [...kept.media] : []
       seen.clear()
+      for (const item of kept?.media ?? []) seen.add(mediaKey(item))
       loading = false
-      pageNumber = 1
-      hasNext = true
+      pageNumber = kept?.page ?? 1
+      hasNext = kept?.hasNext ?? true
       error = ''
       tmdbNeedsConfiguration = false
-      resultTotal = undefined
+      resultTotal = kept?.resultTotal
       emptyPageStreak = 0
       requestGeneration++
-      void loadMore()
+      // Kept results are drawn at once; the grid asks for the page after them at its end. A kept
+      // search with nothing to show yet (its first page was all filtered out) carries on from there.
+      if (!kept || !kept.media.length) void loadMore()
     })
     return () => abort.abort()
   })
@@ -288,6 +309,7 @@
     if (selection === 'auto' || selection === 'anilist') return
     const generation = requestGeneration
     const abort = requestAbort
+    const key = requestKey
     let seekNextFilteredPage = false
     loading = true
     try {
@@ -334,6 +356,7 @@
       // later result pages still exist. The cap prevents a narrow filter from crawling the API.
       seekNextFilteredPage = advancedCount > 0 && !added && hasNext && emptyPageStreak < 4
       pageNumber++
+      remember(key)
     } catch (reason) {
       if (generation === requestGeneration && !abort?.signal.aborted) {
         error = reason instanceof Error ? reason.message : String(reason)
@@ -346,6 +369,20 @@
         if (seekNextFilteredPage && !abort?.signal.aborted) queueMicrotask(() => void loadMore())
       }
     }
+  }
+
+  /** Keep the search as far as it has loaded, for the page it is left for and returned from. */
+  function remember(key: string) {
+    catalogResults.set(key, { media: $state.snapshot(media) as Media[], page: pageNumber, hasNext, resultTotal })
+  }
+
+  function applyJvmFilters(filters: JvmSourceFilter[]) {
+    jvmFilterMemory.set(jvmSourceId, {
+      defaults: $state.snapshot(jvmFilterDefaults),
+      applied: $state.snapshot(filters),
+    })
+    jvmFilters = filters
+    showJvmFilters = false
   }
 
   function applyAdvanced(filters: CatalogAdvancedSearchFilters) {
@@ -515,7 +552,7 @@
   <JvmSourceFilters
     sourceName={selectedJvmSource.name}
     filters={jvmFilters}
-    onApply={(filters) => { jvmFilters = filters; showJvmFilters = false }}
+    onApply={applyJvmFilters}
     onClose={() => (showJvmFilters = false)}
   />
 {/if}

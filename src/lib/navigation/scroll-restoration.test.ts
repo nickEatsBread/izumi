@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { forgetScroll, instantScrollUntil, restoreScroll } from './scroll-restoration'
+import { forgetScroll, instantScrollUntil, rememberScroll, restoreScroll } from './scroll-restoration'
 
 class TestWindow extends EventTarget {
   scrollTo = vi.fn()
@@ -92,6 +92,37 @@ describe('scroll restoration', () => {
     expect(testWindow.scrollTo).toHaveBeenCalledWith({ top: 1800, behavior: 'instant' })
   })
 
+  it('keeps waiting while a page is still growing into its stored position', () => {
+    stored = '1800'
+    let scrollHeight = 1200
+    vi.stubGlobal('document', { documentElement: { get scrollHeight() { return scrollHeight } } })
+    Object.assign(testWindow, { innerHeight: 640 })
+    restoreScroll(new URL('https://izumi.test/app/search?search=frieren'))
+    // Two frames on, and a few more: still bare, so nothing has been scrolled.
+    for (let frame = 0; frame < 6; frame++) frames.shift()?.(0)
+    expect(testWindow.scrollTo).not.toHaveBeenCalled()
+
+    // The results arrive several frames after the navigation landed.
+    scrollHeight = 3000
+    flushFrames()
+
+    expect(testWindow.scrollTo).toHaveBeenCalledOnce()
+    expect(testWindow.scrollTo).toHaveBeenCalledWith({ top: 1800, behavior: 'instant' })
+  })
+
+  it('lands as far as a page goes that never grows, and then stops asking', () => {
+    stored = '1800'
+    vi.stubGlobal('document', { documentElement: { scrollHeight: 1200 } })
+    Object.assign(testWindow, { innerHeight: 640 })
+    restoreScroll(new URL('https://izumi.test/app/browse'))
+    let painted = 0
+    while (frames.length && painted < 100) { frames.shift()?.(0); painted++ }
+
+    // Two frames on, then one attempt per frame up to the limit.
+    expect(testWindow.scrollTo).toHaveBeenCalledOnce()
+    expect(painted).toBe(41)
+  })
+
   it('keeps window scrolls instant until every overlapping navigation settles', async () => {
     const style = new Map<string, string>()
     const root = { style: {
@@ -118,5 +149,23 @@ describe('scroll restoration', () => {
     forgetScroll(new URL('https://izumi.test/app/settings/subtitles?x=1'))
 
     expect(removeItem).toHaveBeenCalledWith('izumi-scroll:/app/settings/subtitles?x=1')
+  })
+
+  it('keeps a position under the address bar, when a page rewrote its own address behind the router', () => {
+    // A search shows its query in the address bar as it is typed, without the router: the URL the
+    // router still holds names the query the page arrived with. Back returns to the address bar's.
+    const positions = new Map<string, string>()
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => positions.get(key) ?? null,
+      setItem: (key: string, value: string) => positions.set(key, value),
+    })
+    vi.stubGlobal('document', { documentElement: { scrollHeight: 4000 } })
+    Object.assign(testWindow, { scrollY: 900, innerHeight: 640 })
+    vi.stubGlobal('location', { pathname: '/app/search', search: '?search=go' })
+    rememberScroll(new URL('https://izumi.test/app/search?search=go&preview=android'))
+    expect([...positions.keys()]).toEqual(['izumi-scroll:/app/search?search=go'])
+
+    restoreScroll(new URL('https://izumi.test/app/search?search=go'))
+    expect(testWindow.scrollTo).toHaveBeenCalledWith({ top: 900, behavior: 'instant' })
   })
 })
