@@ -1,3 +1,4 @@
+import type { ChatProtocol } from '$lib/ai/protocols'
 import { persisted } from 'svelte-persisted-store'
 import { derived, get, type Writable } from 'svelte/store'
 import { activeProfileAllowsAdult } from '$lib/profiles/content'
@@ -514,18 +515,28 @@ export const subDlApiKey = persisted<string>('subdl-api-key', '')
 /** Jimaku API key (bring-your-own; every endpoint is authenticated). Secret. */
 export const jimakuApiKey = persisted<string>('jimaku-api-key', '')
 
+// --- AI model (the one model that features and allowed plugins ask) ---
+/** The provider picked from the model list, `custom` for a server whose address the viewer typed, or
+ *  nothing. Empty: no model is set up, and nothing is sent anywhere. */
+export const aiProvider = persisted<string>('ai-provider', '')
+/** The provider's name as the list gives it, for a feature or a plugin to say who answers. */
+export const aiProviderName = persisted<string>('ai-provider-name', '')
+/** Which of the three ways of asking the provider speaks. */
+export const aiProtocol = persisted<ChatProtocol>('ai-protocol', 'openai')
+/** The provider's address. */
+export const aiBaseUrl = persisted<string>('ai-base-url', '')
+/** The model's id, as the service names it. A server with one model loaded takes none. */
+export const aiModel = persisted<string>('ai-model', '')
+/** The provider's API key. A server on this device or network usually needs none. Secret. */
+export const aiApiKey = persisted<string>('ai-api-key', '')
+
 // --- Subtitle translation (the player's "Translate subtitles" menu) ---
-/** Which service translates a subtitle track. Empty: the menu is not shown. */
-export type SubtitleTranslationProvider = '' | 'openai' | 'deepl' | 'google'
+/** Which service translates a subtitle track: the AI model set up above, DeepL or Google. Empty: the
+ *  menu is not shown. */
+export type SubtitleTranslationProvider = '' | 'model' | 'deepl' | 'google'
 export const subtitleTranslationProvider = persisted<SubtitleTranslationProvider>('subtitle-translation-provider', '')
-/** OpenAI-compatible: base address of the API. The default is a local Ollama server. */
-export const subtitleTranslationEndpoint = persisted<string>('subtitle-translation-endpoint', 'http://127.0.0.1:11434/v1')
-/** OpenAI-compatible: the model's name. A server with one model loaded takes none. */
-export const subtitleTranslationModel = persisted<string>('subtitle-translation-model', '')
 /** The language the player's menu offers first. */
 export const subtitleTranslationTarget = persisted<string>('subtitle-translation-target', '')
-/** OpenAI-compatible API key (optional: a local server needs none). Secret. */
-export const subtitleTranslationOpenAiKey = persisted<string>('subtitle-translation-openai-key', '')
 /** DeepL API key (bring-your-own; free and Pro). Secret. */
 export const subtitleTranslationDeepLKey = persisted<string>('subtitle-translation-deepl-key', '')
 /** Google Cloud Translation API key (bring-your-own). Secret. */

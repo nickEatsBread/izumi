@@ -3,20 +3,19 @@ import { join, tempDir } from '@tauri-apps/api/path'
 import { m } from '$lib/paraglide/messages.js'
 import { get } from 'svelte/store'
 import { writable } from 'svelte/store'
+import { currentModel } from '$lib/ai/model'
 import { playerCommand, playerGetProperty } from '$lib/player/native'
 import { lateSubtitleRevision, playerLoadId, playerNotice } from '$lib/player/session'
 import { subtitleText, type SyncableTrack } from '$lib/player/subtitle-sync'
-import {
-  subtitleTranslationDeepLKey, subtitleTranslationEndpoint, subtitleTranslationGoogleKey,
-  subtitleTranslationModel, subtitleTranslationOpenAiKey, subtitleTranslationProvider,
-} from '$lib/settings/ui'
+import { subtitleTranslationDeepLKey, subtitleTranslationGoogleKey, subtitleTranslationProvider } from '$lib/settings/ui'
 import { cuesDocument, parseSubtitleDocument, type SubtitleCue, type SubtitleDocument, type SubtitleFormat } from './format'
 import { defaultTranslationLanguage, findLanguage, languageName, trackLanguage, type TranslationLanguage } from './languages'
 import { deviceTranslationCache, translationCacheKey, type TranslationCache } from './cache'
 import { translateDocument } from './translate'
-import { abortedError, type TranslationConfig, type TranslationProvider } from './providers'
+import { TranslationError, abortedError, usesModel, type TranslationConfig } from './providers'
 
 export { defaultTranslationLanguage, findLanguage, languageName, sameLanguage, TRANSLATION_LANGUAGES } from './languages'
+export { usesModel }
 
 // The player's "Translate subtitles" menu. It reads one of the file's subtitle tracks, has a
 // service translate it, and hands the result to mpv as another track that is selected at once.
@@ -134,13 +133,15 @@ export async function translateSubtitleTrack(
   cache: TranslationCache = deviceTranslationCache,
 ): Promise<boolean> {
   if (running) return false
-  const provider = get(subtitleTranslationProvider)
-  if (!provider) return false
+  const choice = get(subtitleTranslationProvider)
+  if (!choice) return false
+  // The model is the one set up under Settings › Playback › AI model; its key stays with the
+  // shared client and is not read here.
+  const byModel = usesModel(choice)
   const settings: TranslationConfig = {
-    provider: provider as TranslationProvider,
-    apiKey: get(provider === 'openai' ? subtitleTranslationOpenAiKey : provider === 'deepl' ? subtitleTranslationDeepLKey : subtitleTranslationGoogleKey).trim(),
-    endpoint: get(subtitleTranslationEndpoint),
-    model: get(subtitleTranslationModel),
+    provider: byModel ? 'model' : choice as TranslationConfig['provider'],
+    apiKey: byModel ? '' : get(choice === 'deepl' ? subtitleTranslationDeepLKey : subtitleTranslationGoogleKey).trim(),
+    model: byModel ? currentModel() : null,
     target: findLanguage(targetCode) ?? defaultTranslationLanguage(),
   }
   const loadId = get(playerLoadId)
@@ -154,6 +155,8 @@ export async function translateSubtitleTrack(
     subtitleTranslation.set({ status, done: 0, total: 0, message, loadId })
   }
   try {
+    // Nothing is read or sent while there is no model to ask: the viewer is told where to set one up.
+    if (byModel && !settings.model) throw new TranslationError('unset', m.player_translation_err_model_unset())
     // Said to be working from the first moment: reading the track and looking for a saved
     // translation can take a beat, and a press that does nothing looks like a broken button.
     subtitleTranslation.set({ status: 'working', done: 0, total: 0, message: '', loadId })

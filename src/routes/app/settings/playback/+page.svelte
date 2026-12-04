@@ -35,6 +35,7 @@
   import SettingsSwitch from '$lib/components/settings/SettingsSwitch.svelte'
   import SetupElsewhere from '$lib/components/settings/SetupElsewhere.svelte'
   import HotkeyBindings from '$lib/components/settings/HotkeyBindings.svelte'
+  import AiModelSettings from '$lib/components/settings/AiModelSettings.svelte'
   import ControllerMap from '$lib/components/settings/ControllerMap.svelte'
   import { m } from '$lib/paraglide/messages.js'
   import { tick, onMount } from 'svelte'
@@ -345,6 +346,11 @@
       {/if}
     </SettingsSubcategory>
   {/if}
+
+  <!-- The one model that features and allowed plugins ask. On every build: a plugin may ask on any. -->
+  <SettingsSubcategory id="ai-model">
+    <AiModelSettings />
+  </SettingsSubcategory>
 
   <SettingsSubcategory id="advanced" summary="Rendering preset, audio output, Dolby Vision and more">
     {#if $inAppPlayerAvailable}

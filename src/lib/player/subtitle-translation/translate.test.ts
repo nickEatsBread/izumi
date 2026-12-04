@@ -12,7 +12,11 @@ import { findLanguage } from './languages'
 import { TranslationError, type TranslationConfig } from './providers'
 import { planBatches, translateDocument } from './translate'
 
-const config: TranslationConfig = { provider: 'openai', apiKey: '', endpoint: 'http://x/v1', model: 'm', target: findLanguage('de')! }
+const config: TranslationConfig = {
+  provider: 'model', apiKey: '',
+  model: { protocol: 'openai', baseUrl: 'http://x/v1', apiKey: '', model: 'm' },
+  target: findLanguage('de')!,
+}
 
 /** A document of `count` one-word cues. */
 const document = (count: number) => cuesDocument(
@@ -94,6 +98,13 @@ describe('translating a document', () => {
     await expect(translateDocument(document(60), config)).rejects.toMatchObject({ kind: 'quota' })
     // Only the two batches in flight were sent.
     expect(mocks.request).toHaveBeenCalledTimes(2)
+  })
+
+  it('gives up at once when there is no model, without sending a smaller batch', async () => {
+    mocks.request.mockImplementation(async () => { throw new TranslationError('unset', 'No AI model is set up. Choose one under Settings → Playback') })
+    await expect(translateDocument(document(8), config)).rejects.toMatchObject({ kind: 'unset' })
+    // Only the two batches that started were sent: none was split and asked again.
+    expect(mocks.request.mock.calls.map(inputsOf)).toEqual(['word0 word1 word2', 'word3 word4 word5'])
   })
 
   it('stops the batch the other worker has in flight when one is refused', async () => {

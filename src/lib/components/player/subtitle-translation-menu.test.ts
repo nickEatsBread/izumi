@@ -23,7 +23,7 @@ describe('translating a subtitle track from the player', () => {
     expect(pane).toContain('{#each TRANSLATION_LANGUAGES as language (language.code)}')
     expect(controls).toMatch(/<select data-focusable bind:value=\{translateSourceId\}[^>]*aria-label=\{m\.player_translation_source_label\(\)\}/)
     expect(controls).toMatch(/<select data-focusable bind:value=\{\$subtitleTranslationTarget\}[^>]*aria-label=\{m\.player_translation_target_label\(\)\}/)
-    expect(pane).toContain('disabled={!translateSources.length}')
+    expect(pane).toContain('disabled={!translateSources.length || translateNoModel}')
     expect(pane).toContain('onclick={startTranslation}')
   })
 
@@ -41,7 +41,15 @@ describe('translating a subtitle track from the player', () => {
     expect(controls).toContain('sameLanguage(translateSource.lang, translateTarget.code)')
     expect(pane).toContain('{#if translateSameLanguage}')
     expect(pane).toContain('m.player_translation_same_language({ language: languageName(translateTarget) })')
-    expect(pane).toContain('disabled={!translateSources.length}')
+  })
+
+  it('says when the service is the AI model and none is set up, and offers nothing to press', () => {
+    expect(controls).toContain('const translateNoModel = $derived(usesModel($subtitleTranslationProvider) && !($aiProvider && $aiBaseUrl.trim()))')
+    expect(pane).toContain('{#if translateNoModel}')
+    expect(pane).toContain('{m.player_translation_err_model_unset()}')
+    expect(pane).toContain('disabled={!translateSources.length || translateNoModel}')
+    // The key for that model is not the menu's to read.
+    expect(controls).not.toContain('$aiApiKey')
   })
 
   it('shows how far a translation has got and lets it be stopped', () => {

@@ -32,7 +32,7 @@ describe('Subtitles section', () => {
     const rows: Record<string, string[]> = {
       appearance: ['use-custom-subtitle-style', 'typeface', 'dual-subtitles'],
       providers: ['opensubtitles', 'subdl', 'jimaku'],
-      translation: ['translation', 'translation-endpoint', 'translation-model', 'translation-key'],
+      translation: ['translation', 'translation-model', 'translation-key'],
       advanced: [
         'subtitle-dialogue-style-overrides', 'bold-dialogue', 'font-family', 'subtitle-colours', 'subtitle-size',
         'subtitle-outline', 'subtitle-shadow', 'subtitle-position', 'automatic-sync', 'remove-sdh-annotations',
@@ -61,21 +61,26 @@ describe('Subtitles section', () => {
     const translation = block('translation')
     expect(src).toContain("{ value: '', label: m.settings_translation_none() }")
     expect(translation).toContain('options={translationOptions}')
-    for (const provider of ['openai', 'deepl', 'google']) expect(translation).toContain(`$subtitleTranslationProvider === '${provider}'`)
-    expect(translation).toContain('bind:value={$subtitleTranslationEndpoint}')
-    expect(translation).toContain('bind:value={$subtitleTranslationModel}')
-    expect(translation).toMatch(/<CredentialField[^>]*bind:value=\{\$subtitleTranslationOpenAiKey\}/)
+    // The model is the one every feature shares: this row names it and opens where it is set up,
+    // and no key for it is edited here.
+    expect(src).toContain("{ value: 'model', label: m.settings_translation_ai(), description: m.settings_translation_ai_hint() }")
+    expect(translation).toContain(`{#if translationChoice === 'model'}`)
+    expect(translation).toMatch(/<SettingsRow settingKey="translation-model"[^>]*href="\/app\/settings\/playback#ai-model"/)
+    expect(translation).not.toMatch(/<CredentialField[^>]*bind:value=\{\$aiApiKey\}/)
+    for (const provider of ['deepl', 'google']) expect(translation).toContain(`$subtitleTranslationProvider === '${provider}'`)
     expect(translation).toMatch(/<CredentialField[^>]*bind:value=\{\$subtitleTranslationDeepLKey\}/)
     expect(translation).toMatch(/<CredentialField[^>]*bind:value=\{\$subtitleTranslationGoogleKey\}/)
-    expect(translation.match(/settingKey="translation-key"/g)).toHaveLength(3)
+    expect(translation.match(/settingKey="translation-key"/g)).toHaveLength(2)
   })
 
   it('takes every word of its rows from the catalogue, so that they read in the interface\'s language', () => {
     const translation = block('translation')
     expect(translation).toContain('title={m.settings_translation_title()}')
     expect(translation).toContain('learnMore={m.settings_translation_learn_more()}')
-    // Each service asks for its own key, by name.
-    for (const [provider, key] of [['openai', 'openai_key'], ['deepl', 'deepl_key'], ['google', 'google_key']]) {
+    // Each of the two services asks for its own key, by name; the model is only named.
+    expect(translation).toContain('title={m.settings_translation_ai()}')
+    expect(translation).toContain('description={aiModelRow}')
+    for (const [provider, key] of [['deepl', 'deepl_key'], ['google', 'google_key']]) {
       expect(translation).toMatch(new RegExp(`\\$subtitleTranslationProvider === '${provider}'[\\s\\S]*?m\\.settings_translation_${key}\\(\\)`))
     }
     // Nothing in it is written out in the page, where it would stay in one language.
@@ -199,7 +204,7 @@ describe('Subtitles section', () => {
   })
 
   it('keeps every api key field masked', () => {
-    for (const store of ['$subDlApiKey', '$jimakuApiKey', '$subtitleTranslationOpenAiKey', '$subtitleTranslationDeepLKey', '$subtitleTranslationGoogleKey']) {
+    for (const store of ['$subDlApiKey', '$jimakuApiKey', '$subtitleTranslationDeepLKey', '$subtitleTranslationGoogleKey']) {
       const tag = (src.match(/<CredentialField[^>]*>/g) ?? []).find((t) => t.includes(`bind:value={${store}}`))
       expect(tag).toBeTruthy()
     }
@@ -238,8 +243,6 @@ describe('Subtitles section', () => {
       ['Jimaku API key', 'providers', 'jimaku'],
       ['Subtitle translation', 'translation', 'translation'],
       ['Translation API key', 'translation', 'translation-key'],
-      ['Translation API endpoint', 'translation', 'translation-endpoint'],
-      ['Translation model', 'translation', 'translation-model'],
     ]
     for (const [title, subcategory, key] of expected) {
       const item = SETTINGS_SEARCH_INDEX.find((entry) => entry.title === title)

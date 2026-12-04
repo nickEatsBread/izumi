@@ -1,0 +1,323 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { get } from 'svelte/store'
+import { writable } from 'svelte/store'
+
+const mocks = vi.hoisted(() => ({ http: vi.fn(), list: vi.fn(), complete: vi.fn(), saved: new Map<string, unknown>() }))
+vi.mock('$lib/net/http', () => ({ phttp: mocks.http }))
+vi.mock('idb-keyval', () => {
+  const store = Symbol('store')
+  return {
+    createStore: () => store,
+    get: async (key: string) => mocks.saved.get(key),
+    set: async (key: string, value: unknown) => { mocks.saved.set(key, structuredClone(value)) },
+  }
+})
+vi.mock('$lib/settings/ui', () => ({
+  aiProvider: writable(''), aiProviderName: writable(''), aiProtocol: writable('openai'),
+  aiBaseUrl: writable(''), aiModel: writable(''), aiApiKey: writable(''),
+}))
+vi.mock('./protocols', async () => {
+  const actual = await import('./protocols')
+  return { ...actual, listModels: mocks.list, complete: mocks.complete }
+})
+
+import { askForPlugin, askModel, PLUGIN_ASKS_PER_MINUTE } from './ask'
+import { builtinCatalogue, CATALOGUE_MAX_AGE_MS, CATALOGUE_URL, isChatModel, loadCatalogue, mergeModels, parseCatalogue, savedCatalogue, type CatalogueProvider } from './catalogue'
+import { AiError } from './errors'
+import { addressName, clearModel, currentModel, modelChoices, modelSummary, pickCustomServer, pickProvider } from './model'
+import { aiApiKey, aiBaseUrl, aiModel, aiProtocol, aiProvider, aiProviderName } from '$lib/settings/ui'
+
+// A cut-down models.dev file: the shapes that matter, with made-up providers.
+const registry = () => ({
+  alpha: {
+    id: 'alpha', name: 'Alpha', env: ['ALPHA_KEY'], npm: '@ai-sdk/openai-compatible', api: 'https://alpha.example/v1', doc: 'https://alpha.example/keys',
+    models: {
+      'alpha-3': { id: 'alpha-3', name: 'Alpha 3', release_date: '2026-05-01', modalities: { input: ['text'], output: ['text'] }, limit: { context: 90000 } },
+      'alpha-2': { id: 'alpha-2', release_date: '2025-01-01', status: 'deprecated', modalities: { output: ['text'] } },
+      'alpha-voice': { id: 'alpha-voice', modalities: { output: ['audio'] } },
+      'alpha-vision': { id: 'alpha-vision', modalities: { output: ['text', 'image'] }, status: 'beta' },
+    },
+  },
+  beta: { id: 'beta', name: 'Beta', env: ['BETA_KEY'], npm: '@ai-sdk/anthropic', api: 'https://relay.example/anthropic/v1', models: { 'beta-9': { id: 'beta-9', modalities: { output: ['text'] } } } },
+  google: { id: 'google', name: 'Gamma', env: ['GAMMA_KEY'], npm: '@ai-sdk/google', models: { 'gamma-flash': { id: 'gamma-flash', modalities: { output: ['text'] } }, 'gamma-tts': { id: 'gamma-tts', modalities: { output: ['audio'] } } } },
+  delta: { id: 'delta', name: 'Delta', env: ['DELTA_KEY'], npm: '@ai-sdk/deepseek', api: 'https://delta.example/v1', models: {} },
+  attic: { id: 'attic', name: 'Attic', env: ['ATTIC_KEY'], npm: '@ai-sdk/amazon-bedrock', models: { 'attic-large': { id: 'attic-large', modalities: { output: ['text'] } } } },
+  gateway: { id: 'gateway', name: 'Gateway', env: [], npm: 'ai-gateway-provider', models: {} },
+  corner: { id: 'corner', name: 'Corner', env: [], npm: '@ai-sdk/openai-compatible', api: 'http://127.0.0.1:1337/v1', models: { 'corner-1': { id: 'corner-1', modalities: { output: ['text'] } } } },
+  broken: { id: 'broken', name: 'Broken', env: ['BROKEN_KEY'], npm: '@ai-sdk/openai-compatible', api: 'not an address', models: {} },
+  unnamed: { id: 'unnamed', env: ['UNNAMED_KEY'], npm: '@ai-sdk/openai-compatible', api: 'https://unnamed.example/v1', models: {} },
+  xai: { id: 'xai', name: 'Grok maker', env: ['XAI_KEY'], npm: '@ai-sdk/xai', models: { 'grok-n': { id: 'grok-n', modalities: { output: ['text'] } } } },
+})
+
+const byId = (id: string): CatalogueProvider => parseCatalogue(registry()).find((provider) => provider.id === id)!
+const answers = (status: number, body: unknown) => mocks.http.mockResolvedValue({ ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body) })
+
+beforeEach(() => {
+  mocks.http.mockReset()
+  mocks.list.mockReset().mockResolvedValue([])
+  mocks.complete.mockReset().mockResolvedValue('ok')
+  mocks.saved.clear()
+  aiProvider.set('')
+  aiProviderName.set('')
+  aiProtocol.set('openai')
+  aiBaseUrl.set('')
+  aiModel.set('')
+  aiApiKey.set('')
+  vi.restoreAllMocks()
+})
+
+describe('reading the model list', () => {
+  it('keeps what izumi can ask, in the order a picker shows it', () => {
+    const ids = parseCatalogue(registry()).map((provider) => provider.id)
+    // The well-known ones first, then the servers on this device, then the rest by name.
+    expect(ids.slice(0, 8)).toEqual(['openai', 'anthropic', 'google', 'xai', 'groq', 'mistral', 'ollama', 'lmstudio'])
+    expect(ids.slice(8)).toEqual(['alpha', 'beta', 'corner', 'delta', 'unnamed'])
+    // Left out: a format izumi cannot speak (it signs requests its own way) and a broken address.
+    expect(ids).not.toContain('attic')
+    expect(ids).not.toContain('gateway')
+    expect(ids).not.toContain('broken')
+  })
+
+  it('takes a provider’s format from the registry and its address from wherever it gives one', () => {
+    expect(byId('alpha')).toMatchObject({ protocol: 'openai', baseUrl: 'https://alpha.example/v1', needsKey: true, doc: 'https://alpha.example/keys' })
+    expect(byId('beta')).toMatchObject({ protocol: 'anthropic', baseUrl: 'https://relay.example/anthropic/v1', needsKey: true })
+    expect(byId('google')).toMatchObject({ protocol: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com', needsKey: true })
+    // A first-party provider with its own package is found at izumi's own address for it.
+    expect(byId('xai')).toMatchObject({ name: 'Grok maker', protocol: 'openai', baseUrl: 'https://api.x.ai/v1' })
+    // A server on this device needs no key, though the registry names one.
+    expect(byId('corner')).toMatchObject({ protocol: 'openai', needsKey: false })
+    expect(byId('lmstudio')).toMatchObject({ protocol: 'openai', baseUrl: 'http://127.0.0.1:1234/v1', needsKey: false })
+  })
+
+  it('keeps only the models that answer in text and are not retired, newest first', () => {
+    expect(byId('alpha').models).toEqual([
+      { id: 'alpha-3', name: 'Alpha 3', released: '2026-05-01', context: 90000 },
+      { id: 'alpha-vision', status: 'beta' },
+    ])
+    expect(byId('google').models.map((model) => model.id)).toEqual(['gamma-flash'])
+    // A model the registry says nothing about the output of is kept.
+    expect(byId('beta').models).toEqual([{ id: 'beta-9' }])
+  })
+
+  it('falls back on the well-known providers and the servers on this device, with no models of their own', () => {
+    const builtin = builtinCatalogue()
+    expect(builtin.map((provider) => provider.id)).toEqual(['openai', 'anthropic', 'google', 'xai', 'groq', 'mistral', 'ollama', 'lmstudio'])
+    expect(builtin.every((provider) => provider.models.length === 0)).toBe(true)
+    expect(builtin.find((provider) => provider.id === 'anthropic')).toMatchObject({ protocol: 'anthropic', baseUrl: 'https://api.anthropic.com', needsKey: true })
+    expect(builtin.find((provider) => provider.id === 'ollama')).toMatchObject({ protocol: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', needsKey: false })
+  })
+
+  it('reads anything as a list, even one that is empty or not a list', () => {
+    expect(parseCatalogue(null)).toHaveLength(8)
+    expect(parseCatalogue({ nope: null, other: 'text' })).toHaveLength(8)
+  })
+})
+
+describe('the models a service lists', () => {
+  const known = [{ id: 'alpha-3', name: 'Alpha 3', released: '2026-05-01' }, { id: 'alpha-old', status: 'beta' }]
+
+  it('puts what the service lists first, in its order, with what the registry knows about each', () => {
+    expect(mergeModels([{ id: 'alpha-local', name: 'Local tune' }, { id: 'alpha-3' }], known)).toEqual([
+      { id: 'alpha-local', name: 'Local tune', listed: true },
+      { id: 'alpha-3', name: 'Alpha 3', released: '2026-05-01', listed: true },
+      { id: 'alpha-old', status: 'beta', listed: false },
+    ])
+  })
+
+  it('leaves out what is not a chat model unless the registry vouches for it', () => {
+    expect(isChatModel('text-embedding-3-large')).toBe(false)
+    expect(isChatModel('whisper-1')).toBe(false)
+    expect(isChatModel('gpt-4o-audio-preview')).toBe(false)
+    expect(isChatModel('gpt-4o-mini')).toBe(true)
+    expect(isChatModel('claude-sonnet-latest')).toBe(true)
+    expect(isChatModel('odd-embed', { id: 'odd-embed' })).toBe(true)
+    expect(mergeModels([{ id: 'embed-1' }, { id: '' }, { id: 'embed-1' }], [{ id: 'kept' }])).toEqual([{ id: 'kept', listed: false }])
+  })
+
+  it('offers what the registry knows when the service lists nothing', () => {
+    expect(mergeModels([], known)).toEqual([{ ...known[0], listed: false }, { ...known[1], listed: false }])
+  })
+})
+
+describe('keeping the list on the device', () => {
+  it('is the built-in list on arrival when nothing was saved, and models.dev is not asked', async () => {
+    expect(await savedCatalogue()).toMatchObject({ from: 'builtin', at: 0 })
+    expect(mocks.http).not.toHaveBeenCalled()
+  })
+
+  it('is read on arrival from the device, whatever its age, without asking models.dev', async () => {
+    answers(200, { alpha: registry().alpha })
+    await loadCatalogue()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3 * CATALOGUE_MAX_AGE_MS)
+    mocks.http.mockClear()
+    const copy = await savedCatalogue()
+    expect(copy.from).toBe('registry')
+    expect(copy.providers.map((provider) => provider.id)).toContain('alpha')
+    expect(mocks.http).not.toHaveBeenCalled()
+    // Over a day old, it is read again only once the provider list is opened.
+    expect((await loadCatalogue()).from).toBe('registry')
+    expect(mocks.http).toHaveBeenCalledTimes(1)
+    clock.mockRestore()
+  })
+  it('is the built-in list when models.dev cannot be reached and nothing was saved', async () => {
+    answers(503, 'busy')
+    const list = await loadCatalogue()
+    expect(list).toMatchObject({ from: 'builtin', at: 0 })
+    expect(list.providers).toHaveLength(8)
+    expect(mocks.saved.size).toBe(0)
+  })
+
+  it('reads it from models.dev through the pooled client, in the background lane, and keeps it', async () => {
+    answers(200, { alpha: registry().alpha })
+    const list = await loadCatalogue()
+    expect(list.from).toBe('registry')
+    expect(list.providers.map((provider) => provider.id)).toContain('alpha')
+    const [url, init] = mocks.http.mock.calls[0]
+    expect(url).toBe(CATALOGUE_URL)
+    expect(mocks.saved.get('catalogue')).toMatchObject({ at: expect.any(Number), from: 'registry' })
+    expect(init).toMatchObject({ background: true, headers: { Accept: 'application/json' } })
+  })
+
+  it('answers at once with a copy less than a day old, and reads again when asked', async () => {
+    answers(200, { alpha: registry().alpha })
+    await loadCatalogue()
+    mocks.http.mockClear()
+    expect((await loadCatalogue()).from).toBe('registry')
+    expect(mocks.http).not.toHaveBeenCalled()
+    await loadCatalogue({ force: true })
+    expect(mocks.http).toHaveBeenCalledTimes(1)
+    expect(CATALOGUE_MAX_AGE_MS).toBe(24 * 60 * 60 * 1000)
+  })
+
+  it('keeps to a saved copy when models.dev cannot be reached, and to the built-in list when there is none', async () => {
+    answers(200, { alpha: registry().alpha })
+    await loadCatalogue()
+    mocks.http.mockRejectedValue(new Error('request failed'))
+    const saved = await loadCatalogue({ force: true })
+    expect(saved.from).toBe('saved')
+    expect(saved.providers.map((provider) => provider.id)).toContain('alpha')
+    // A copy more than a day old is read again, and still used when that fails.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(saved.at + CATALOGUE_MAX_AGE_MS + 1)
+    mocks.http.mockClear()
+    mocks.http.mockResolvedValue({ ok: false, status: 503, text: async () => 'busy' })
+    expect((await loadCatalogue()).from).toBe('saved')
+    expect(mocks.http).toHaveBeenCalledTimes(1)
+    clock.mockRestore()
+  })
+})
+
+describe('the model the viewer set up', () => {
+  it('is nothing until a provider is picked, then the service behind it', () => {
+    expect(currentModel()).toBeNull()
+    expect(modelSummary()).toBeNull()
+    pickProvider(byId('beta'))
+    expect(currentModel()).toEqual({ protocol: 'anthropic', baseUrl: 'https://relay.example/anthropic/v1', apiKey: '', model: '' })
+    expect(modelSummary()).toEqual({ provider: 'Beta', model: '' })
+    aiApiKey.set(' k ')
+    aiModel.set('beta-9')
+    expect(currentModel()).toMatchObject({ apiKey: 'k', model: 'beta-9' })
+    expect(modelSummary()).toEqual({ provider: 'Beta', model: 'beta-9' })
+  })
+
+  it('is cleared of the last model, and of its key, when another provider is picked', () => {
+    aiModel.set('beta-9')
+    aiApiKey.set('a-key-for-beta')
+    pickProvider(byId('ollama'))
+    expect(get(aiProvider)).toBe('ollama')
+    expect(get(aiModel)).toBe('')
+    // Kept, the key given for one provider would be sent to whichever server is picked next.
+    expect(get(aiApiKey)).toBe('')
+    expect(currentModel()).toMatchObject({ protocol: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', apiKey: '' })
+  })
+
+  it('is a server whose address was typed, speaking OpenAI’s format, with no model until one is named', () => {
+    aiModel.set('beta-9')
+    pickCustomServer(' http://127.0.0.1:9999/v1 ', '127.0.0.1')
+    expect(get(aiProvider)).toBe('custom')
+    expect(currentModel()).toMatchObject({ protocol: 'openai', baseUrl: 'http://127.0.0.1:9999/v1', model: '' })
+    expect(modelSummary()).toMatchObject({ provider: '127.0.0.1' })
+    expect(addressName('http://192.168.1.4:1234/v1')).toBe('192.168.1.4:1234')
+    expect(addressName('nope')).toBe('nope')
+  })
+
+  it('is unset at once, key and all', () => {
+    pickProvider(byId('beta'))
+    aiApiKey.set('k')
+    aiModel.set('beta-9')
+    clearModel()
+    expect(currentModel()).toBeNull()
+    expect(modelSummary()).toBeNull()
+    expect(get(aiApiKey)).toBe('')
+    expect(get(aiProvider)).toBe('')
+  })
+})
+
+describe('the models offered for a provider', () => {
+  it('are read from the service, next to what the registry knows', async () => {
+    const alpha = byId('alpha')
+    mocks.list.mockResolvedValue([{ id: 'alpha-local' }, { id: 'alpha-3' }])
+    expect(await modelChoices(alpha, { ...currentModel()!, protocol: 'openai', baseUrl: alpha.baseUrl, apiKey: 'k' }, undefined)).toEqual({
+      listed: true,
+      models: [{ id: 'alpha-local', listed: true }, { id: 'alpha-3', name: 'Alpha 3', released: '2026-05-01', context: 90000, listed: true }, { id: 'alpha-vision', status: 'beta', listed: false }],
+    })
+  })
+
+  it('are the registry’s alone when the service needs a key and has none', async () => {
+    const choices = await modelChoices(byId('alpha'), { protocol: 'openai', baseUrl: 'https://alpha.example/v1', apiKey: '' })
+    expect(choices.listed).toBe(false)
+    expect(choices.models.map((model) => model.id)).toEqual(['alpha-3', 'alpha-vision'])
+    expect(mocks.list).not.toHaveBeenCalled()
+  })
+
+  it('are the registry’s, with the reason, when the service will not list them', async () => {
+    mocks.list.mockRejectedValue(new AiError('auth', 'HTTP 401'))
+    const choices = await modelChoices(byId('alpha'), { protocol: 'openai', baseUrl: 'https://alpha.example/v1', apiKey: 'wrong' })
+    expect(choices.listed).toBe(false)
+    expect(choices.failure).toMatchObject({ kind: 'auth' })
+    expect(choices.models).toHaveLength(2)
+  })
+
+  it('are the service’s alone for a provider the list does not know', async () => {
+    mocks.list.mockResolvedValue([{ id: 'stray-model' }, { id: 'stray-embeddings' }])
+    const choices = await modelChoices(null, { protocol: 'openai', baseUrl: 'http://127.0.0.1:9999/v1', apiKey: '' })
+    expect(choices).toEqual({ listed: true, models: [{ id: 'stray-model', listed: true }] })
+  })
+
+  it('are read from a server on this device with no key at all', async () => {
+    mocks.list.mockResolvedValue([{ id: 'local-model' }])
+    const choices = await modelChoices(byId('ollama'), { protocol: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', apiKey: '' })
+    expect(choices.listed).toBe(true)
+    expect(choices.models).toEqual([{ id: 'local-model', listed: true }])
+  })
+})
+
+describe('asking it', () => {
+  it('is refused before anything is sent while no model is set up', async () => {
+    await expect(askModel({ prompt: 'Hi' })).rejects.toMatchObject({ kind: 'unset' })
+    await expect(askForPlugin('watch.example.plugin', { prompt: 'Hi' })).rejects.toMatchObject({ kind: 'unset' })
+    expect(mocks.complete).not.toHaveBeenCalled()
+  })
+
+  it('asks the service behind the model the viewer picked', async () => {
+    pickCustomServer('http://127.0.0.1:9999/v1', '127.0.0.1')
+    aiModel.set('local-model')
+    expect(await askModel({ system: 'Be brief.', prompt: 'Hi' })).toBe('ok')
+    expect(mocks.complete).toHaveBeenCalledWith(
+      { protocol: 'openai', baseUrl: 'http://127.0.0.1:9999/v1', apiKey: '', model: 'local-model' },
+      { system: 'Be brief.', prompt: 'Hi' },
+    )
+  })
+
+  it('keeps a plugin to an allowance of questions a minute, on the viewer’s key', async () => {
+    pickProvider(byId('ollama'))
+    for (let ask = 0; ask < PLUGIN_ASKS_PER_MINUTE; ask++) expect(await askForPlugin('watch.example.spendthrift', { prompt: 'Hi' })).toBe('ok')
+    await expect(askForPlugin('watch.example.spendthrift', { prompt: 'One more' })).rejects.toMatchObject({ kind: 'rate' })
+    expect(mocks.complete).toHaveBeenCalledTimes(PLUGIN_ASKS_PER_MINUTE)
+    // Another plugin's count is its own.
+    expect(await askForPlugin('watch.example.other', { prompt: 'Hi' })).toBe('ok')
+    // And the minute's wait lets it ask again.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_001)
+    expect(await askForPlugin('watch.example.spendthrift', { prompt: 'Hi' })).toBe('ok')
+    clock.mockRestore()
+  })
+})

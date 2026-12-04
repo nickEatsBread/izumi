@@ -22,8 +22,8 @@ export interface TranslateJob {
 
 /** Enough to keep a small local model busy without queueing behind it. */
 const CONCURRENCY = 2
-/** Another batch would be refused the same way, so the whole track gives up. */
-const FATAL: ReadonlySet<TranslationFailure> = new Set(['aborted', 'auth', 'quota', 'endpoint'])
+/** Another request would be refused the same way, so the whole track gives up. */
+const FATAL: ReadonlySet<TranslationFailure> = new Set(['aborted', 'auth', 'quota', 'endpoint', 'unset'])
 /** How often to wait out a "slow down" before ending the track, and the longest wait. */
 const MAX_SLOW_DOWN_WAITS = 2
 const MAX_WAIT_MS = 10_000

@@ -41,7 +41,7 @@ const DYNAMIC_KEYS: Array<{ file: string; idsFile?: string; template: string; id
     file: routeFile('/app/settings/accounts'),
     idsFile: resolve(LIB, 'settings/keys-hub.ts'),
     template: 'settingKey={`key-${entry.id}`}',
-    ids: ['tmdb', 'omdb', 'opensubtitles', 'subdl', 'jimaku', 'debrid', 'translation'],
+    ids: ['tmdb', 'omdb', 'opensubtitles', 'subdl', 'jimaku', 'debrid', 'translation', 'ai'],
     key: (id) => `key-${id}`,
   },
 ]
@@ -67,10 +67,12 @@ const SETTINGS_PAGES = [
 // Rendered keys with no hit of their own. The per-platform items of the Catalog platforms list are
 // built from ids (DYNAMIC_KEYS above): its hit lands on catalog-platform-auto, and tmdb and jvm are
 // already fallbacks of the token and per-extension hits. The Accounts › Keys rows are status links
-// to each key's own editor, which has its own hit.
+// to each key's own editor, which has its own hit. So is the Subtitles row that names the shared AI
+// model and opens where it is edited (the 'AI model' hit).
 const UNINDEXED_KEYS = new Set([
+  'translation-model',
   'catalog-platform-anilist', 'catalog-platform-kitsu', 'catalog-platform-stremio',
-  'key-tmdb', 'key-omdb', 'key-opensubtitles', 'key-subdl', 'key-jimaku', 'key-debrid', 'key-translation',
+  'key-tmdb', 'key-omdb', 'key-opensubtitles', 'key-subdl', 'key-jimaku', 'key-debrid', 'key-translation', 'key-ai',
 ])
 
 describe('settings search anchors', () => {

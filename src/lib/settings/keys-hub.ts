@@ -3,7 +3,7 @@ import { SETTINGS_SEARCH_INDEX, settingHref } from './search'
 // Accounts › Keys lists every credential the app stores. A row only shows whether its key is set
 // and links to the row that edits it: the stores and their editors stay with their features.
 
-export type KeyHubId = 'tmdb' | 'omdb' | 'opensubtitles' | 'subdl' | 'jimaku' | 'debrid' | 'translation'
+export type KeyHubId = 'tmdb' | 'omdb' | 'opensubtitles' | 'subdl' | 'jimaku' | 'debrid' | 'translation' | 'ai'
 
 export interface KeyHubEntry {
   id: KeyHubId
@@ -21,6 +21,7 @@ export const KEY_HUB: readonly KeyHubEntry[] = [
   { id: 'jimaku', title: 'Jimaku API key', description: 'Japanese subtitle results', searchTitle: 'Jimaku' },
   { id: 'debrid', title: 'Debrid service key', description: 'Cached torrent streams', searchTitle: 'Debrid token' },
   { id: 'translation', title: 'Subtitle translation key', description: 'Translating a subtitle track in the player', searchTitle: 'Subtitle translation' },
+  { id: 'ai', title: 'AI model API key', description: 'The model that features and allowed plugins ask', searchTitle: 'AI model API key' },
 ]
 
 /** Where a key is edited: its search entry's row (`?setting=`), or the entry's subcategory anchor

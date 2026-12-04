@@ -2,9 +2,13 @@ import { get, writable } from 'svelte/store'
 import { invoke } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { nowPlaying, nowPlayingUrl, playerNotice } from '$lib/player/session'
+import { askForPlugin } from '$lib/ai/ask'
+import { AiError } from '$lib/ai/errors'
+import { currentModel, modelSummary } from '$lib/ai/model'
 import { playerTracks } from '$lib/player/native'
 import { cleanText, parseSubtitle, subtitleText, type SubtitleCue, type SyncableTrack } from '$lib/player/subtitle-sync'
 import { checkPluginUrl } from './network'
+import { pluginAiError, pluginQuestion } from './ai'
 import { cleanCards, type PluginCardState } from './card'
 import type { PluginScope } from './manifest'
 import {
@@ -227,6 +231,22 @@ async function handleCall(entry: Live, method: string, args: unknown[]): Promise
     case 'signin.cancel':
       cancelSignin(entry)
       return null
+    // The AI model the viewer set up (Plugin API 4). A plugin with the `ai` permission sends a question
+    // and gets the answer, or why there was none: the key and the service's address stay here.
+    case 'ai.model':
+      need(plugin, 'ai')
+      return modelSummary()
+    case 'ai.ask': {
+      need(plugin, 'ai')
+      const question = pluginQuestion(args[0])
+      try {
+        return await askForPlugin(id, question)
+      } catch (error) {
+        if (!(error instanceof AiError)) throw error
+        pluginLog(id, 'warn', `ai.ask ${error.kind}: ${error.message}`)
+        throw pluginAiError(error, currentModel()?.apiKey)
+      }
+    }
     case 'ui.setAccount':
       pluginAccounts.update((accounts) => ({ ...accounts, [id]: cleanAccount(args[0]) }))
       return null

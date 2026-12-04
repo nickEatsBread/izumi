@@ -15,7 +15,12 @@ export interface TranslationCache {
 export async function translationCacheKey(source: string, document: SubtitleDocument, config: TranslationConfig): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source))
   const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
-  return ['izumi-subtitle-translation-v1', document.format, config.provider, config.model.trim().toLowerCase(), config.target.code, hash].join('|')
+  // The model is named by which service it is asked of and which model, never by the key that
+  // asked: a viewer who changes a key is answered by the same model.
+  const service = config.provider === 'model'
+    ? ['model', config.model?.protocol ?? '', config.model?.baseUrl ?? '', config.model?.model.trim().toLowerCase() ?? '']
+    : [config.provider]
+  return ['izumi-subtitle-translation-v1', document.format, ...service, config.target.code, hash].join('|')
 }
 
 const DATABASE = 'izumi-subtitle-translations'

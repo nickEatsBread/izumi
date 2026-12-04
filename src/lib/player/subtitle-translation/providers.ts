@@ -1,30 +1,36 @@
 import { invokeNativeHttp } from '$lib/net/http'
+import { AiError, serviceError, transportError, type Reply } from '$lib/ai/errors'
+import { complete, REQUEST_TIMEOUT_MS, type ModelService } from '$lib/ai/protocols'
 import { m } from '$lib/paraglide/messages.js'
 import { serviceLanguage, type TranslationLanguage } from './languages'
 
 // The three services that translate a batch of lines. Each is sent plain text with markers where
-// the tags were, and answers with as many lines. Everything goes through the shared Rust HTTP
-// client, so a server on this device or network (Ollama, LM Studio) is reached without the
-// webview's cross-origin rules.
+// the tags were, and answers with as many lines. The model is the one the viewer set up under
+// Settings › Playback › AI model, asked through the shared AI client; DeepL and Google are asked
+// here. Everything goes through the shared Rust HTTP client, so a server on this device or network
+// is reached without the webview's cross-origin rules.
 
-export type TranslationProvider = 'openai' | 'deepl' | 'google'
+export type TranslationProvider = 'model' | 'deepl' | 'google'
+
+/** Whether a stored choice has its track translated by the model the viewer set up, as against
+ *  DeepL or Google. Anything else that is not off says the model: an earlier build stored its own
+ *  way of asking one. */
+export const usesModel = (provider: string): boolean => !!provider && provider !== 'deepl' && provider !== 'google'
 
 export interface TranslationConfig {
   provider: TranslationProvider
-  /** OpenAI-compatible only, and optional: a server on this device or network needs no key. */
+  /** DeepL's or Google's key. The model's stays with the shared AI client and never comes here. */
   apiKey: string
-  /** OpenAI-compatible only: the API's base address. */
-  endpoint: string
-  /** OpenAI-compatible only: the model's name. A server with one model loaded takes none. */
-  model: string
+  /** Who translates when the provider is `model`. Null when the viewer has not set one up. */
+  model: ModelService | null
   target: TranslationLanguage
 }
 
-/** `aborted` is the viewer leaving or changing episode. `auth`, `quota`, `endpoint` and `rate`
- *  stop the whole track: another batch would be refused the same way. `network` and `response`
- *  can be a batch being too much for the service at once, so the caller sends less. */
-export type TranslationFailure = 'aborted' | 'auth' | 'quota' | 'rate' | 'endpoint' | 'network' | 'response'
+/** Why a translation stopped. The kinds are the shared client's, with the same meanings, and
+ *  `unset` is no model having been set up in Settings. */
+export type TranslationFailure = AiError['kind']
 
+/** A failure, already said in the words of a translation: the viewer reads these. */
 export class TranslationError extends Error {
   constructor(readonly kind: TranslationFailure, message: string, readonly retryAfterMs?: number) {
     super(message)
@@ -32,85 +38,48 @@ export class TranslationError extends Error {
   }
 }
 
-/** The shared Rust client drops any request that runs longer, whatever a caller asks for. */
-export const REQUEST_TIMEOUT_MS = 30_000
-
-/** How much goes into one request. A model answers slowly, so its batches are small. */
-export function batchLimits(provider: TranslationProvider): { lines: number; chars: number } {
-  return provider === 'openai' ? { lines: 24, chars: 900 } : { lines: 48, chars: 3000 }
-}
-
-/** Where an OpenAI-compatible base address leads. Accepts the full path as well. */
-export function chatCompletionsUrl(endpoint: string): string {
-  const base = endpoint.trim().replace(/\/+$/, '')
-  if (!base) throw new TranslationError('endpoint', m.player_translation_err_endpoint_unset())
-  let url: URL
-  try { url = new URL(/\/chat\/completions$/i.test(base) ? base : `${base}/chat/completions`) } catch {
-    throw new TranslationError('endpoint', m.player_translation_err_endpoint_invalid())
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new TranslationError('endpoint', m.player_translation_err_endpoint_scheme())
-  }
-  return url.toString()
-}
-
-interface Reply {
-  status: number
-  headers: Record<string, string>
-  body: string
-}
-
 /** The job was stopped before a request could finish: the viewer left the episode or asked to stop. */
 export const abortedError = () => new TranslationError('aborted', m.player_translation_cancelled())
 
-const cancelled = (error: unknown, signal?: AbortSignal) =>
-  !!signal?.aborted || (error as { name?: string } | null)?.name === 'AbortError' || error === 'request cancelled'
+/** Says a failure of the shared AI client for a subtitle track. Every feature words the same kinds
+ *  in its own terms; these are the translation's. */
+function said(error: AiError): TranslationError {
+  switch (error.kind) {
+    case 'aborted': return abortedError()
+    case 'auth': return new TranslationError('auth', m.player_translation_err_auth())
+    case 'quota': return new TranslationError('quota', m.player_translation_err_quota())
+    case 'rate': return new TranslationError('rate', m.player_translation_err_rate(), error.retryAfterMs)
+    case 'unset': return new TranslationError('unset', m.player_translation_err_model_unset())
+    case 'endpoint': return new TranslationError('endpoint', m.player_translation_err_no_api())
+    case 'network': return new TranslationError('network', error.detail === 'timeout' ? m.player_translation_err_slow() : m.player_translation_err_unreachable())
+    default:
+      return new TranslationError('response', error.detail ? m.player_translation_err_refused({ detail: error.detail })
+        : error.status ? m.player_translation_err_http({ status: error.status }) : m.player_translation_err_unreadable())
+  }
+}
 
-async function post(url: string, headers: Record<string, string>, body: string, signal?: AbortSignal): Promise<Reply> {
+/** Asks one of the services and, when the shared client reports why it failed, says it for a translation. */
+async function asking(service: () => Promise<string[]>): Promise<string[]> {
+  try { return await service() } catch (error) { throw error instanceof AiError ? said(error) : error }
+}
+
+/** How much goes into one request. A model answers slowly, so its batches are small. */
+export function batchLimits(provider: TranslationProvider): { lines: number; chars: number } {
+  return provider === 'model' ? { lines: 24, chars: 900 } : { lines: 48, chars: 3000 }
+}
+
+/** Sends a request to DeepL or Google and reads its JSON answer. Throws AiError. */
+async function call(url: string, headers: Record<string, string>, body: string, signal?: AbortSignal): Promise<unknown> {
   if (signal?.aborted) throw abortedError()
+  let reply: Reply
   try {
-    return await invokeNativeHttp<Reply>('http_post', { url, headers, body }, { timeoutMs: REQUEST_TIMEOUT_MS, signal, background: true })
+    reply = await invokeNativeHttp<Reply>('http_post', { url, headers, body }, { timeoutMs: REQUEST_TIMEOUT_MS, signal, background: true })
   } catch (error) {
-    if (cancelled(error, signal)) throw abortedError()
-    const reason = error instanceof Error ? error.message : String(error)
-    throw new TranslationError('network', reason === 'request timed out'
-      ? m.player_translation_err_slow()
-      : m.player_translation_err_unreachable())
+    throw transportError(error, signal)
   }
-}
-
-/** What a service said about its own refusal, kept short: a local server explains a missing model. */
-function serviceMessage(body: string): string | undefined {
-  try {
-    const json = JSON.parse(body) as { error?: unknown; message?: unknown }
-    const error = json.error ?? json.message
-    const text = typeof error === 'string' ? error : String((error as { message?: unknown } | null)?.message ?? '')
-    return text.trim().slice(0, 140) || undefined
-  } catch {
-    return undefined
-  }
-}
-
-function httpError(reply: Reply): TranslationError {
-  const detail = serviceMessage(reply.body)
-  if (reply.status === 401 || reply.status === 403) return new TranslationError('auth', m.player_translation_err_auth())
-  if (reply.status === 402 || reply.status === 456) return new TranslationError('quota', m.player_translation_err_quota())
-  if (reply.status === 429) {
-    const seconds = Number(reply.headers['retry-after'])
-    return new TranslationError('rate', m.player_translation_err_rate(),
-      Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined)
-  }
-  if (reply.status === 404 || reply.status === 405) {
-    return new TranslationError('endpoint', m.player_translation_err_no_api())
-  }
-  return new TranslationError('response', detail ? m.player_translation_err_refused({ detail }) : m.player_translation_err_http({ status: reply.status }))
-}
-
-async function call(url: string, headers: Record<string, string>, body: string, signal: AbortSignal | undefined): Promise<unknown> {
-  const reply = await post(url, headers, body, signal)
-  if (reply.status < 200 || reply.status >= 300) throw httpError(reply)
+  if (reply.status < 200 || reply.status >= 300) throw serviceError(reply)
   try { return JSON.parse(reply.body) } catch {
-    throw new TranslationError('response', m.player_translation_err_unreadable())
+    throw new AiError('response', 'The answer was not JSON')
   }
 }
 
@@ -127,18 +96,6 @@ function linesOf(list: unknown): string[] {
 
 const SYSTEM_PROMPT = 'You translate subtitles. Reply with JSON only: an array of strings, exactly one for each line you are given, in the same order. No numbering, no notes, no code block. A marker like ⟦1⟧ holds a line\'s formatting: keep every marker unchanged and place it beside the words it belongs to. Translate what is said naturally for spoken dialogue, keep each line short enough to read as a subtitle, and write names as they are usually written in the target language.'
 
-/** What a model answered: a string, or the text of a structured answer's parts. */
-function contentOf(json: unknown): string {
-  const content = (json as { choices?: Array<{ message?: { content?: unknown } }> } | null)?.choices?.[0]?.message?.content
-  if (typeof content === 'string') return content
-  if (!Array.isArray(content)) return ''
-  return content.map((part) => {
-    if (typeof part === 'string') return part
-    const text = (part as { text?: unknown } | null)?.text
-    return typeof text === 'string' ? text : ''
-  }).join('')
-}
-
 function modelLines(content: string): string[] {
   const text = content.trim().replace(/^```[a-z]*\s*/i, '').replace(/```\s*$/, '').trim()
   const first = text.indexOf('[')
@@ -153,19 +110,15 @@ function modelLines(content: string): string[] {
   throw new TranslationError('response', m.player_translation_err_no_list())
 }
 
-async function openai(inputs: readonly string[], config: TranslationConfig, signal: AbortSignal | undefined): Promise<string[]> {
-  const model = config.model.trim()
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (config.apiKey.trim()) headers.Authorization = `Bearer ${config.apiKey.trim()}`
-  const body = JSON.stringify({
-    ...(model ? { model } : {}),
-    messages: [
-      { role: 'system', content: SYSTEM_PROMPT },
-      { role: 'user', content: `Translate these lines into ${config.target.name}:\n${JSON.stringify(inputs)}` },
-    ],
-    stream: false,
+async function model(inputs: readonly string[], config: TranslationConfig, signal: AbortSignal | undefined): Promise<string[]> {
+  // Nothing is sent when there is no model: the viewer is told where to set one up.
+  if (!config.model) throw new TranslationError('unset', m.player_translation_err_model_unset())
+  const content = await complete(config.model, {
+    system: SYSTEM_PROMPT,
+    prompt: `Translate these lines into ${config.target.name}:\n${JSON.stringify(inputs)}`,
+    signal,
   })
-  return modelLines(contentOf(await call(chatCompletionsUrl(config.endpoint), headers, body, signal)))
+  return modelLines(content)
 }
 
 async function deepl(inputs: readonly string[], config: TranslationConfig, signal: AbortSignal | undefined): Promise<string[]> {
@@ -187,8 +140,11 @@ async function google(inputs: readonly string[], config: TranslationConfig, sign
 /** Translates `inputs` with the configured service. A line that comes back empty where the
  *  original has text is `null`: the caller shows the original. Throws TranslationError. */
 export async function requestTranslation(inputs: readonly string[], config: TranslationConfig, signal?: AbortSignal): Promise<Array<string | null>> {
-  const service = config.provider === 'openai' ? openai : config.provider === 'deepl' ? deepl : google
-  const lines = await service(inputs, config, signal)
+  const lines = await asking(() => {
+    if (config.provider === 'deepl') return deepl(inputs, config, signal)
+    if (config.provider === 'google') return google(inputs, config, signal)
+    return model(inputs, config, signal)
+  })
   if (lines.length !== inputs.length) {
     throw new TranslationError('response', m.player_translation_err_count())
   }
