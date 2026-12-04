@@ -271,8 +271,11 @@ export function namesAnotherProduction(name: string, wanted: string[], year?: nu
   // Its year, where it is the title's own, says which film it is; another one says another film.
   const years = numbers.filter(isYear)
   if (year && years.length) return years.every((number) => Math.abs(number - year) > 1)
-  // The base title alone, with nothing of the title's own where the title says more.
-  if (!numbers.length && titles.some((tokens) => tokens.length > claimed.length && claimed.every((token, index) => token === tokens[index]))) {
+  // The base title alone, with nothing of the title's own where the title says more, and not itself
+  // one of the film's titles ("Lumen" for a film also called "Lumen no Tobira").
+  const startsTitle = (tokens: string[]) => claimed.every((token, index) => token === tokens[index])
+  if (!numbers.length && titles.some((tokens) => tokens.length > claimed.length && startsTitle(tokens))
+    && !titles.some((tokens) => tokens.length === claimed.length && startsTitle(tokens))) {
     return true
   }
   const sequels = numbers.filter((number) => !isYear(number))

@@ -159,4 +159,8 @@ describe('namesAnotherProduction', () => {
     itIsNot('Sword Art Online Movie 1: Ordinal Scale', ['Sword Art Online the Movie: Ordinal Scale'])
     itIsNot('Date A Live 5', ['Date A Live V'])
   })
+  it('is not the film when the name is one of its own titles that starts a longer one', () => {
+    itIsNot('Lumen 1080p', ['Lumen', 'Lumen no Tobira']); itIsNot('Lumen', ['Lumen no Tobira', 'Lumen'])
+    itIs('Lumen 1080p', ['Lumen no Tobira'])
+  })
 })
