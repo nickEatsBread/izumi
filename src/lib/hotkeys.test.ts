@@ -42,6 +42,29 @@ describe('hotkeys', () => {
     expect(findHotkey(enter, {}, 'Player')).toBe('playerSkipSegment')
     expect(conflictingHotkey('playerSkipSegment', 'Enter', {})).toBeNull()
   })
+
+  it('holds Shift for 2× speed: a bare modifier that is a binding of its own', () => {
+    const keydown = { key: 'Shift', ctrlKey: false, shiftKey: true, altKey: false, metaKey: false } as KeyboardEvent
+    // The keyup of Shift reports shiftKey as false; both must read as the same binding.
+    const keyup = { key: 'Shift', ctrlKey: false, shiftKey: false, altKey: false, metaKey: false } as KeyboardEvent
+    expect(eventToBinding(keydown)).toBe('shift')
+    expect(eventToBinding(keyup)).toBe('shift')
+    expect(findHotkey(keydown, {}, 'Player')).toBe('playerHoldSpeed')
+    // A modifier pressed on the way to a combo is not a hotkey anywhere else.
+    expect(findHotkey(keydown, {}, 'Home')).toBeNull()
+    expect(findHotkey(keydown, {}, 'Global')).toBeNull()
+    expect(displayBinding('shift')).toBe('Shift')
+    expect(conflictingHotkey('playerHoldSpeed', 'shift', {})).toBeNull()
+  })
+
+  it('steps one frame back on the comma and forward on the period', () => {
+    const back = { key: ',', ctrlKey: false, shiftKey: false, altKey: false, metaKey: false } as KeyboardEvent
+    const forward = { key: '.', ctrlKey: false, shiftKey: false, altKey: false, metaKey: false } as KeyboardEvent
+    expect(findHotkey(back, {}, 'Player')).toBe('playerFrameBack')
+    expect(findHotkey(forward, {}, 'Player')).toBe('playerFrameForward')
+    expect(conflictingHotkey('playerFrameBack', ',', {})).toBeNull()
+    expect(conflictingHotkey('playerFrameForward', '.', {})).toBeNull()
+  })
 })
 
 describe('playerHotkeyEligible', () => {

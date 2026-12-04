@@ -66,7 +66,7 @@
   import { readGmOsdTheme, type GmOsdTheme } from '$lib/player/theme-gm-osd'
   import { motion } from '$lib/motion/gm-motion'
   import { deckWebviewZoom } from '$lib/deck/webview-zoom'
-  import { findHotkey, playerHotkeyEligible } from '$lib/hotkeys'
+  import { effectiveBinding, findHotkey, playerHotkeyEligible } from '$lib/hotkeys'
   import StatsOverlay from './StatsOverlay.svelte'
   import P2PStatusOverlay from './P2PStatusOverlay.svelte'
   import Spinner from '$lib/components/Spinner.svelte'
@@ -541,6 +541,52 @@
     // the normal idle interval before the controls fade away.
     poke()
     cmd('cycle', ['pause'])
+  }
+  // Hold-for-2×: the keyboard twin of the Android hold gesture. The speed is read from the player
+  // (Controls keeps its own copy only while it is mounted) and put back on release. A speed chosen
+  // by hand during the hold is replaced on release, as it is on Android.
+  let heldSpeed = $state(false)
+  let heldKey: string | null = null
+  let speedBeforeHold = 1
+  let doubledByHold = false
+  let holdSet: Promise<void> = Promise.resolve()
+  let holdModifier: 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey' | null = null
+  const HOLD_MODIFIERS: Record<string, 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'> = {
+    shift: 'shiftKey', ctrl: 'ctrlKey', alt: 'altKey', meta: 'metaKey',
+  }
+  async function engageHoldSpeed(key: string) {
+    // Casting hands the clock to the receiver; its speed is not ours to change.
+    if (heldSpeed || remoteCastOwnsPlayback || !$playing) return
+    heldSpeed = true
+    heldKey = key
+    holdModifier = HOLD_MODIFIERS[effectiveBinding('playerHoldSpeed', get(hotkeyBindings))] ?? null
+    const current = Number.parseFloat(await playerGetProperty('speed').catch(() => ''))
+    // Released while the read was out: nothing was doubled, so the release found nothing to undo.
+    if (!heldSpeed) { holdModifier = null; return }
+    speedBeforeHold = Number.isNaN(current) || current <= 0 ? 1 : current
+    if (speedBeforeHold < 2) {
+      doubledByHold = true
+      holdSet = cmd('set', ['speed', '2'])
+    }
+  }
+  function releaseHoldSpeed() {
+    if (!heldSpeed) return
+    heldSpeed = false
+    heldKey = null
+    holdModifier = null
+    if (!doubledByHold) return
+    doubledByHold = false
+    // Undo it once the doubling has been sent, so a quick tap cannot leave 2× behind.
+    void holdSet.then(() => cmd('set', ['speed', String(speedBeforeHold)]))
+  }
+  // The on-screen keyboard and a nav layer take the keyboard, keyup included, and a closed player
+  // has no speed to hold.
+  $effect(() => { if ($oskOpen || $navLayerOpen || !$playing) releaseHoldSpeed() })
+  /** Frame stepping pauses the video and moves it one frame. The web-protected path (Shaka in the
+   *  webview) has no frame-accurate step; protected playback in izumi's own core does. */
+  function stepFrame(direction: -1 | 1) {
+    if (drmWebview || remoteCastOwnsPlayback || !$playing) return
+    void cmd(direction < 0 ? 'frame-back-step' : 'frame-step')
   }
   function onDrmUpdate(snapshot: DrmSnapshot) {
     pos = snapshot.pos
@@ -1080,6 +1126,13 @@
   const p2pReady = $derived($directTorrentStats != null || currentDirectTorrentPlaybackId() != null)
   const p2pVisible = $derived(shouldShowP2PStatus($p2pStatusVisibility, directP2pOverlay, loading, firstFrame) && p2pReady)
   const noticeVisible = $derived(!!$playerNotice)
+  // The 2× pill takes the toast's slot under the P2P row, and sits below the toast when both are up.
+  const holdPillTop = $derived(
+    noticeVisible && p2pVisible ? (gmMode ? 'top-[8.5rem]' : 'top-24')
+      : noticeVisible ? 'top-16'
+        : p2pVisible ? (gmMode ? 'top-[4.5rem]' : 'top-14')
+          : (gmMode ? 'top-8' : 'top-6'),
+  )
   const sourcePickerVisible = $derived(!!$streamPicker && !$streamPicker.hidden)
   const sourceConnectingVisible = $derived(!!$connecting)
   const overlayFull = $derived($trackMenuOpen || $playerMenuOpen || subtitleEditorOpen || $commentsOpen || $playerStatsOpen || p2pVisible || noticeVisible || sourcePickerVisible || sourceConnectingVisible || $navLayerOpen || $oskOpen)
@@ -1958,6 +2011,9 @@
     // window listener registered first, at app start) — otherwise a seek arrow would ALSO walk
     // focus onto the chrome (the back button, the sidebar logo) while the video plays.
     const onKeyCapture = (e: KeyboardEvent) => {
+      // A held modifier whose keyup went elsewhere (the on-screen keyboard took it) shows up as a
+      // later keydown without it. Put the speed back instead of staying at 2×.
+      if (heldSpeed && holdModifier && !e[holdModifier]) releaseHoldSpeed()
       // A focused text field (e.g. the "Search subtitles…" box) OWNS every key. Otherwise typing a
       // language like "spa[n]ish" / "ja[p]anese" fires n→next / p→prev — which re-resolves the
       // episode and pops the source picker ("change source search") — plus f→fullscreen, space/k→pause.
@@ -1994,6 +2050,9 @@
         else if (get(fullscreen)) exitFullscreen()
       }
       else if (action === 'playerPlayPause') togglePlayback()
+      else if (action === 'playerHoldSpeed') { if (!e.repeat) void engageHoldSpeed(e.key) }
+      else if (action === 'playerFrameBack') stepFrame(-1)
+      else if (action === 'playerFrameForward') stepFrame(1)
       else if (action === 'playerSeekBack') (gmMode ? quietDpadSeekTo : seekTo)(transportPos - get(seekDuration))
       else if (action === 'playerSeekForward') (gmMode ? quietDpadSeekTo : seekTo)(transportPos + get(seekDuration))
       else if (action === 'playerPreviousChapter') {
@@ -2033,6 +2092,12 @@
       else if (action === 'playerLoopClear') clearLoop()
     }
     window.addEventListener('keydown', onKeyCapture, true)
+    // The release edge of hold-for-2×. It matches the key that was pressed, so the hold ends even
+    // if a modifier of a rebound key was let go first or focus moved. A blur is a release too: the
+    // keyup of an unfocused window never arrives.
+    const onKeyUp = (e: KeyboardEvent) => { if (heldKey !== null && e.key === heldKey) releaseHoldSpeed() }
+    window.addEventListener('keyup', onKeyUp, true)
+    window.addEventListener('blur', releaseHoldSpeed)
     const recoveryTimer = setInterval(() => {
       if (!$playing || recoveryBusy) return
       const directP2p = !!$nowPlayingStream.infoHash
@@ -2100,6 +2165,8 @@
       window.removeEventListener('pointercancel', endStuckScrub)
       window.removeEventListener('blur', endStuckScrub)
       window.removeEventListener('keydown', onKeyCapture, true)
+      window.removeEventListener('keyup', onKeyUp, true)
+      window.removeEventListener('blur', releaseHoldSpeed)
       clearInterval(recoveryTimer)
       clearTimeout(hideT)
       clearTimeout(quietPadSeekT)
@@ -2304,6 +2371,14 @@
         {gmMode ? 'rounded-2xl px-6 py-3 text-lg' : 'rounded-lg px-4 py-2 text-sm'}
         {p2pVisible ? (gmMode ? 'top-[4.5rem]' : 'top-14') : (gmMode ? 'top-8' : 'top-6')}"
     >{$playerNotice}</div>
+  {/if}
+
+  <!-- Hold-for-2× (hold Shift): the pill the Android hold gesture shows, under the toast. -->
+  {#if heldSpeed}
+    <div
+      transition:fade={{ duration: gmMode ? 0 : 150 }}
+      class="izumi-hud pointer-events-none absolute left-1/2 z-30 -translate-x-1/2 rounded-full bg-black/65 px-4 py-2 text-sm font-black text-white backdrop-blur {holdPillTop}"
+    >2× speed</div>
   {/if}
 
   {#if $playerStatsOpen}<div class="izumi-hud"><StatsOverlay /></div>{/if}

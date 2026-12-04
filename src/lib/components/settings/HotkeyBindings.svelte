@@ -22,7 +22,9 @@
   function capture(event: KeyboardEvent, id: HotkeyId) {
     event.preventDefault()
     event.stopPropagation()
-    if (isModifierOnly(event)) return
+    // Only the hold-for-2× key may be a bare modifier (it ships on Shift). Every other hotkey waits
+    // for the main key, since a modifier on its own fires on the way to a combo such as Ctrl+K.
+    if (isModifierOnly(event) && id !== 'playerHoldSpeed') return
     if (event.key === 'Escape') {
       recording = null
       conflict = ''
