@@ -15,6 +15,7 @@
   import Plus from '@lucide/svelte/icons/plus'
   import Store from '@lucide/svelte/icons/store'
   import Puzzle from '@lucide/svelte/icons/puzzle'
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw'
   import SettingsSwitch from '$lib/components/settings/SettingsSwitch.svelte'
   import StoresDialog from '$lib/components/store/StoresDialog.svelte'
   import PluginGrid from '$lib/components/plugins/PluginGrid.svelte'
@@ -25,6 +26,7 @@
   } from '$lib/plugins/registry'
   import { pluginConformance } from '$lib/plugins/host'
   import { pluginKey, pluginNote, pluginOriginLabel, pluginSections, pluginUpdatable, type PluginEntry } from '$lib/plugins/sections'
+  import { applyPluginUpdates, pluginAutoUpdate, pluginUpdates, seenPluginUpdates } from '$lib/plugins/updates'
   import { loadPluginListings } from '$lib/store/plugins'
   import { allStores } from '$lib/store/feeds'
   import { forgetScroll } from '$lib/navigation/scroll-restoration'
@@ -71,6 +73,9 @@
   const shown = $derived(filter === 'all' ? sections : sections.filter((section) => section.id === filter))
   // Every plugin, search or not: the open one may sit outside the filtered list.
   const everything = $derived(pluginSections($installedPlugins, listings).flatMap((section) => section.entries))
+  // Installed plugins with a newer version in their store, in any section, search or not.
+  const updatables = $derived(everything.flatMap((entry) =>
+    entry.installed && entry.listing && pluginUpdatable(entry) ? [{ item: entry.installed, listing: entry.listing }] : []))
   const entryOf = (key: string) => everything.find((entry) => entry.key === key) ?? null
   const originOf = (entry: PluginEntry) => entry.installed?.origin ?? entry.listing?.origin ?? ''
   const fromOf = (entry: PluginEntry) => pluginOriginLabel(originOf(entry), $allStores)
@@ -123,7 +128,24 @@
     } catch (cause) { error = failure(cause) }
     finally { loading = false }
   }
-  onMount(() => { void refresh() })
+  // The viewer is here, so whatever is pending has been seen: the shell stops mentioning it.
+  onMount(() => { void refresh(); seenPluginUpdates($pluginUpdates) })
+
+  /** Every update that needs no new permission, in one go. The rest stay on their pages, which say
+   *  that the new version asks for different permissions. */
+  async function updateAll() {
+    if (busy || !updatables.length) return
+    busy = true; message = null; notice = ''
+    try {
+      const { updated, remaining } = await applyPluginUpdates(updatables)
+      // What was prepared is installed now, or waits on a page that prepares it again.
+      preparedBy = new Map()
+      notice = [
+        updated.length ? `Updated ${updated.length} ${updated.length === 1 ? 'plugin' : 'plugins'}.` : '',
+        remaining.length ? `${remaining.length} ${remaining.length === 1 ? 'needs' : 'need'} a look: open ${remaining.length === 1 ? 'it' : 'them'} to review.` : '',
+      ].filter(Boolean).join(' ')
+    } finally { busy = false }
+  }
 
   // An open listing is checked once (plugin.json against the listing, the code against plugin.json),
   // when it isn't installed or the store has a newer version; dropped if the page closes first.
@@ -263,6 +285,9 @@
       <h2 data-settings-page-title>Plugins</h2>
       <label class="search"><Search size={16} aria-hidden="true" /><input bind:value={query} aria-label="Search plugins" placeholder="Search plugins" data-focusable /></label>
       <div class="head-actions">
+        {#if updatables.length}
+          <button type="button" class="pill" data-focusable aria-label={`Update all plugins (${updatables.length})`} title="Update all" disabled={busy} onclick={() => void updateAll()}><RefreshCw size={16} aria-hidden="true" /><span>Update all ({updatables.length})</span></button>
+        {/if}
         <button type="button" class="pill" data-focusable aria-label="Stores" title="Stores" onclick={() => showStores = true}><Store size={16} aria-hidden="true" /><span>Stores</span></button>
         <button type="button" class="pill" data-focusable aria-label="Add plugin" title="Add plugin" onclick={() => { showAdd = true; addError = '' }}><Plus size={16} aria-hidden="true" /><span>Add plugin</span></button>
       </div>
@@ -278,6 +303,13 @@
       {/if}
     </div>
     <SettingsSwitch value={$pluginsEnabled} onToggle={() => ($pluginsEnabled = !$pluginsEnabled)} label="Enable plugins (beta)" />
+  </section>
+  <section class="beta">
+    <div>
+      <h3>Update plugins automatically</h3>
+      <p>Off by default. A new version installs on its own only while it asks for nothing the installed one did not. Anything else waits for you on this page.</p>
+    </div>
+    <SettingsSwitch value={$pluginAutoUpdate} onToggle={() => ($pluginAutoUpdate = !$pluginAutoUpdate)} label="Update plugins automatically" />
   </section>
   {#if !open && chips.length > 1}
     <div class="chips" role="group" aria-label="Show" data-nav-scroll-x>

@@ -372,6 +372,9 @@
       // Cross-platform update check: a delayed launch check + a 6h interval, always on (there's no
       // opt-out — a stale client is a support problem). Gated to packaged builds so dev never nags.
       if (!import.meta.env.DEV) serviceStops.push(startUpdateChecks())
+      // Installed plugins: the same delayed check and 6h interval, against their stores. It loads
+      // here, only where it runs, so the plugin registry stays out of the boot chunk.
+      if (!import.meta.env.DEV) serviceStops.push(await (await import('$lib/plugins/updates')).startPluginUpdateChecks())
       // Torn down while the imports were in flight: stop what just started.
       if (servicesStopped) for (const stop of serviceStops.splice(0)) stop()
     }, 800)
