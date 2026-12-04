@@ -33,9 +33,10 @@ describe('credential editor', () => {
   it('offers Send from phone only on the debrid key, the one credential the device transfer carries', () => {
     const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
     expect(read('./TorrentDebridSettings.svelte')).toMatch(/<CredentialField bind:value=\{\$debridKey\}[^>]*\bsendFromPhone\b/)
-    for (const page of ['../../../routes/app/settings/library/+page.svelte', '../../../routes/app/settings/subtitles/+page.svelte']) {
+    // One count per page, so that a field added to one is seen here.
+    for (const [page, fields] of [['../../../routes/app/settings/library/+page.svelte', 2], ['../../../routes/app/settings/subtitles/+page.svelte', 5]] as const) {
       const tags = read(page).match(/<CredentialField[^>]*>/g) ?? []
-      expect(tags.length).toBe(2)
+      expect(tags.length, page).toBe(fields)
       for (const tag of tags) expect(tag).not.toContain('sendFromPhone')
     }
   })

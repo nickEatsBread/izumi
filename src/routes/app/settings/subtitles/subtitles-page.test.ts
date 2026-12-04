@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, it, expect } from 'vitest'
+import { m } from '$lib/paraglide/messages.js'
 import { SETTINGS_SEARCH_INDEX } from '$lib/settings/search'
 import { settingsSection, subcategoryDef } from '$lib/settings/sections'
 import { renderedSettingKeys, sectionOf, subcategoriesOf } from '../../../../test/settings-sections'
@@ -17,7 +18,7 @@ describe('Subtitles section', () => {
 
   it('renders the registry subcategories in order, Advanced last and folded with a summary', () => {
     const subcategories = subcategoriesOf(file)
-    expect(subcategories.map((sub) => sub.id)).toEqual(['appearance', 'styles', 'providers', 'advanced'])
+    expect(subcategories.map((sub) => sub.id)).toEqual(['appearance', 'styles', 'providers', 'translation', 'advanced'])
     expect(subcategories.map((sub) => sub.id)).toEqual(settingsSection('subtitles').subcategories.map((sub) => sub.id))
     const advanced = subcategories.at(-1)!
     expect(advanced.summary).not.toBeUndefined()
@@ -31,6 +32,7 @@ describe('Subtitles section', () => {
     const rows: Record<string, string[]> = {
       appearance: ['use-custom-subtitle-style', 'typeface', 'dual-subtitles'],
       providers: ['opensubtitles', 'subdl', 'jimaku'],
+      translation: ['translation', 'translation-endpoint', 'translation-model', 'translation-key'],
       advanced: [
         'subtitle-dialogue-style-overrides', 'bold-dialogue', 'font-family', 'subtitle-colours', 'subtitle-size',
         'subtitle-outline', 'subtitle-shadow', 'subtitle-position', 'automatic-sync', 'remove-sdh-annotations',
@@ -49,6 +51,35 @@ describe('Subtitles section', () => {
   it('keeps the cleanup rows desktop-only (speech sync needs a local ffmpeg)', () => {
     expect(block('advanced')).toMatch(/\{#if !\$isAndroid\}[\s\S]*settingKey="automatic-sync"[\s\S]*settingKey="text-filter"/)
     expect(block('appearance')).toMatch(/\{#if !\$isAndroid\}\s*<SettingsRow settingKey="dual-subtitles"/)
+  })
+
+  it('keeps translation desktop-only, since only the desktop player has its menu', () => {
+    expect(src).toMatch(/\{#if !\$isAndroid\}\s*<SettingsSubcategory id="translation"/)
+  })
+
+  it('is off until a service is chosen, then asks for what that service needs', () => {
+    const translation = block('translation')
+    expect(src).toContain("{ value: '', label: m.settings_translation_none() }")
+    expect(translation).toContain('options={translationOptions}')
+    for (const provider of ['openai', 'deepl', 'google']) expect(translation).toContain(`$subtitleTranslationProvider === '${provider}'`)
+    expect(translation).toContain('bind:value={$subtitleTranslationEndpoint}')
+    expect(translation).toContain('bind:value={$subtitleTranslationModel}')
+    expect(translation).toMatch(/<CredentialField[^>]*bind:value=\{\$subtitleTranslationOpenAiKey\}/)
+    expect(translation).toMatch(/<CredentialField[^>]*bind:value=\{\$subtitleTranslationDeepLKey\}/)
+    expect(translation).toMatch(/<CredentialField[^>]*bind:value=\{\$subtitleTranslationGoogleKey\}/)
+    expect(translation.match(/settingKey="translation-key"/g)).toHaveLength(3)
+  })
+
+  it('takes every word of its rows from the catalogue, so that they read in the interface\'s language', () => {
+    const translation = block('translation')
+    expect(translation).toContain('title={m.settings_translation_title()}')
+    expect(translation).toContain('learnMore={m.settings_translation_learn_more()}')
+    // Each service asks for its own key, by name.
+    for (const [provider, key] of [['openai', 'openai_key'], ['deepl', 'deepl_key'], ['google', 'google_key']]) {
+      expect(translation).toMatch(new RegExp(`\\$subtitleTranslationProvider === '${provider}'[\\s\\S]*?m\\.settings_translation_${key}\\(\\)`))
+    }
+    // Nothing in it is written out in the page, where it would stay in one language.
+    expect(translation).not.toMatch(/<(SettingsRow|CredentialField|SettingsChoiceRow|input)\b[^>]*\b(title|description|label|ariaLabel|learnMore|aria-label)="/)
   })
 
   it('imports every subtitle store from settings/ui', () => {
@@ -161,13 +192,14 @@ describe('Subtitles section', () => {
     ]) {
       expect(src).toContain(`href="${href}"`)
     }
-    expect(src.match(/target="_blank" rel="noopener noreferrer" data-focusable/g)).toHaveLength(3)
+    // Once per subtitle provider, and once for each translation service that needs a key.
+    expect(src.match(/target="_blank" rel="noopener noreferrer" data-focusable/g)).toHaveLength(5)
     expect(src).toContain('Create account')
     expect(src.match(/Get API key/g)).toHaveLength(2)
   })
 
   it('keeps every api key field masked', () => {
-    for (const store of ['$subDlApiKey', '$jimakuApiKey']) {
+    for (const store of ['$subDlApiKey', '$jimakuApiKey', '$subtitleTranslationOpenAiKey', '$subtitleTranslationDeepLKey', '$subtitleTranslationGoogleKey']) {
       const tag = (src.match(/<CredentialField[^>]*>/g) ?? []).find((t) => t.includes(`bind:value={${store}}`))
       expect(tag).toBeTruthy()
     }
@@ -185,7 +217,12 @@ describe('Subtitles section', () => {
 
   it('keeps row descriptions to one line and text on the rem scale', () => {
     for (const [, text] of src.matchAll(/\sdescription="([^"]*)"/g)) expect(text.length, text).toBeLessThanOrEqual(80)
-    expect(src).not.toMatch(/text-\[1[01]px\]/)
+    // The same for the ones the catalogue gives, in English.
+    const catalogue = m as unknown as Record<string, () => string>
+    for (const [, key] of src.matchAll(/\bdescription=\{m\.([a-z_]+)\(\)\}/g)) {
+      expect(catalogue[key]().length, key).toBeLessThanOrEqual(80)
+    }
+    expect(src).not.toMatch(/text-\[1[11]px\]/)
   })
 
   it('points every Subtitles search hit at its subcategory', () => {
@@ -199,6 +236,10 @@ describe('Subtitles section', () => {
       ['SubDL API key', 'providers', 'subdl'],
       ['Jimaku', 'providers', 'jimaku'],
       ['Jimaku API key', 'providers', 'jimaku'],
+      ['Subtitle translation', 'translation', 'translation'],
+      ['Translation API key', 'translation', 'translation-key'],
+      ['Translation API endpoint', 'translation', 'translation-endpoint'],
+      ['Translation model', 'translation', 'translation-model'],
     ]
     for (const [title, subcategory, key] of expected) {
       const item = SETTINGS_SEARCH_INDEX.find((entry) => entry.title === title)

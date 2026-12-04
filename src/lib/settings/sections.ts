@@ -67,6 +67,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
       { id: 'appearance', title: 'Appearance' },
       { id: 'styles', title: 'Saved styles' },
       { id: 'providers', title: 'Providers' },
+      { id: 'translation', title: 'Translation' },
       ADVANCED,
     ],
   },

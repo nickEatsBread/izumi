@@ -6,7 +6,7 @@ const BASE = 'https://izumi.invalid'
 
 describe('Keys hub', () => {
   it('lists each stored credential once', () => {
-    expect(KEY_HUB.map((entry) => entry.id)).toEqual(['tmdb', 'omdb', 'opensubtitles', 'subdl', 'jimaku', 'debrid'])
+    expect(KEY_HUB.map((entry) => entry.id)).toEqual(['tmdb', 'omdb', 'opensubtitles', 'subdl', 'jimaku', 'debrid', 'translation'])
   })
 
   it('links every key to the section that edits it, never back to Accounts', () => {
@@ -17,6 +17,7 @@ describe('Keys hub', () => {
       subdl: '/app/settings/subtitles',
       jimaku: '/app/settings/subtitles',
       debrid: '/app/settings/sources',
+      translation: '/app/settings/subtitles',
     }
     for (const entry of KEY_HUB) expect(new URL(keyHubHref(entry), BASE).pathname, entry.id).toBe(expected[entry.id])
   })

@@ -20,6 +20,7 @@ const POLICY: Record<Exclude<StorageKeyClass, 'unlisted'>, readonly string[]> = 
     'debrid-key', 'stremio-addon-urls', 'disabled-sources',
     'opensubtitles-base', 'opensubtitles-creds', 'opensubtitles-jwt', 'opensubtitles-jwt-exp', 'opensubtitles-stay', 'opensubtitles-user',
     'subdl-api-key', 'jimaku-api-key', 'tmdb-read-token', 'omdb-api-key',
+    'subtitle-translation-openai-key', 'subtitle-translation-deepl-key', 'subtitle-translation-google-key',
     'anilist-token', 'mal-token', 'mal-refresh', 'kitsu-token', 'kitsu-refresh',
     'simkl-token', 'simkl-viewer-name', 'simkl-viewer-avatar', 'simkl-anime-list-cache-v1',
     'trakt-client-secret', 'trakt-redirect-uri', 'trakt-token', 'trakt-refresh-token', 'trakt-token-expiry',

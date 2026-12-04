@@ -11,6 +11,7 @@
   import { nuvioSession } from '$lib/nuvio/auth'
   import {
     autoIncognitoAdult, autoWatchlistEnabled, autoWatchlistEpisodes, debridKey, jimakuApiKey, openSubtitlesToken, showAdult, subDlApiKey,
+    subtitleTranslationDeepLKey, subtitleTranslationGoogleKey, subtitleTranslationOpenAiKey,
   } from '$lib/settings/ui'
   import { omdbApiKey, tmdbReadToken } from '$lib/settings/catalog'
   import { KEY_HUB, keyHubHref, type KeyHubId } from '$lib/settings/keys-hub'
@@ -59,6 +60,8 @@
     subdl: !!$subDlApiKey.trim(),
     jimaku: !!$jimakuApiKey.trim(),
     debrid: !!$debridKey.trim(),
+    // Any of the three translation services.
+    translation: !!($subtitleTranslationOpenAiKey.trim() || $subtitleTranslationDeepLKey.trim() || $subtitleTranslationGoogleKey.trim()),
   })
   const keyValue = (id: KeyHubId) => (!keySaved[id] ? 'Not set' : id === 'opensubtitles' ? 'Signed in' : 'Saved · hidden')
 
