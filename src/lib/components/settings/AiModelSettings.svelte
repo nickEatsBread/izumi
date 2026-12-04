@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { get } from 'svelte/store'
   import { onDestroy, onMount, type ComponentProps } from 'svelte'
   import ExternalLink from '@lucide/svelte/icons/external-link'
-  import { loadCatalogue, type Catalogue } from '$lib/ai/catalogue'
+  import { CATALOGUE_MAX_AGE_MS, loadCatalogue, savedCatalogue, type Catalogue } from '$lib/ai/catalogue'
   import { AiError } from '$lib/ai/errors'
   import {
     addressName, clearModel, currentModel, CUSTOM_PROVIDER, modelChoices, pickCustomServer, pickProvider, type ModelChoices,
@@ -25,10 +26,23 @@
   const TYPE_A_NAME = '\u0000type'
   const DAY_MS = 24 * 60 * 60 * 1000
 
+  // Nothing here asks anything of the network on its own. Playback is often opened for something
+  // else, so on arrival only what the device already has is read. models.dev is read when the
+  // provider list is opened and the copy on the device is over a day old, or when Update is pressed.
+  // The service behind the provider is asked for its models only once this section has been used.
   let catalogue = $state<Catalogue | null>(null)
+  /** Whether the last read of models.dev failed. What is shown is then the copy on the device. */
+  let unreachable = $state(false)
   let reading = $state(false)
   let choices = $state<ModelChoices | null>(null)
   let asking = $state(false)
+  /** Whether the viewer has used this section since the page arrived. */
+  let inUse = $state(false)
+  /** A server of the viewer's own is taken by its address once the viewer has finished typing it:
+   *  a half-typed address is nobody's, and is sent nothing. Only a server of the viewer's own keeps
+   *  one here, and it starts empty when one is picked: an address held from the provider before
+   *  would be asked, as if it were typed. */
+  let server = $state(get(aiProvider) === CUSTOM_PROVIDER ? get(aiBaseUrl).trim() : '')
   let typingName = $state(false)
   let check = $state<{ status: 'idle' | 'working' | 'done'; text: string }>({ status: 'idle', text: '' })
   /** Which check is the current one: a service changed while a question was out makes its answer moot. */
@@ -37,8 +51,9 @@
   const custom = $derived($aiProvider === CUSTOM_PROVIDER)
   /** The provider as the list knows it; null for a server whose address was typed, or one the list has lost. */
   const listed = $derived(catalogue?.providers.find((provider) => provider.id === $aiProvider) ?? null)
-  const endpoint = $derived<ModelEndpoint | null>($aiProvider && $aiBaseUrl.trim()
-    ? { protocol: $aiProtocol, baseUrl: $aiBaseUrl.trim(), apiKey: $aiApiKey.trim() }
+  const address = $derived(custom ? server : $aiBaseUrl.trim())
+  const endpoint = $derived<ModelEndpoint | null>($aiProvider && address
+    ? { protocol: $aiProtocol, baseUrl: address, apiKey: $aiApiKey.trim() }
     : null)
   const providerName = $derived($aiProviderName.trim() || listed?.name || $aiProvider)
 
@@ -57,9 +72,15 @@
     ]
   })
 
+  function use() {
+    inUse = true
+  }
+
   function chooseProvider(value: string) {
     // Picking the provider already picked changes nothing: not the model, and not its key.
     if (value === $aiProvider) return
+    use()
+    server = ''
     typingName = false
     check = { status: 'idle', text: '' }
     if (!value) clearModel()
@@ -71,27 +92,59 @@
     }
   }
 
+  /** Opening the provider list reads models.dev again, but only when the copy on the device is over a
+   *  day old or there is none. What the device has is shown meanwhile. */
+  function openProviders() {
+    if (!catalogue || Date.now() - catalogue.at >= CATALOGUE_MAX_AGE_MS) void refresh()
+  }
+
   /** A server with no name of its own is called by its address. */
   function nameServer() {
     if (custom) aiProviderName.set(addressName($aiBaseUrl))
   }
 
-  // The service is asked for its models whenever the provider, its address or its key changes, and
-  // again when the list is read afresh. Nothing is asked until a provider is picked.
+  /** The address counts once the viewer has left its field. Leaving it as it was is no use of
+   *  this section: passing through on the way to another row sends nothing. */
+  function settleServer() {
+    const typed = $aiBaseUrl.trim()
+    if (typed === server) return
+    server = typed
+    use()
+  }
+
+  // A key saved or removed is use of this section too. The key field says nothing itself, so the
+  // store is watched for a change after the one the page arrived with.
+  let keyOnArrival: string | undefined
+  $effect(() => {
+    const key = $aiApiKey
+    const before = keyOnArrival
+    keyOnArrival = key
+    if (before !== undefined && before !== key) use()
+  })
+
+  // The service is asked for its models once the viewer has used this section, and again whenever
+  // the provider, its address or its key changes, and when the list is read afresh.
   const SETTLE_MS = 400
   let timer: ReturnType<typeof setTimeout> | undefined
   let pending: AbortController | undefined
+  /** The service the rows are about. `endpoint` is a new object only when the service behind it changes. */
+  let shown: ModelEndpoint | null = null
   $effect(() => {
     const service = endpoint
     const known = listed
     const ready = catalogue
+    const used = inUse
     clearTimeout(timer)
     pending?.abort()
-    choices = null
-    // What was found out about the last service says nothing about this one.
-    checkRun++
-    check = { status: 'idle', text: '' }
-    if (!service || !ready) return
+    asking = false
+    if (service !== shown) {
+      shown = service
+      choices = null
+      // What was found out about the last service says nothing about this one.
+      checkRun++
+      check = { status: 'idle', text: '' }
+    }
+    if (!service || !ready || !used) return
     pending = new AbortController()
     const signal = pending.signal
     timer = setTimeout(async () => {
@@ -112,7 +165,9 @@
     const options: Option[] = []
     // A server with one model loaded takes none. The other two formats name one in their route.
     if ($aiProtocol === 'openai') options.push({ value: '', label: m.settings_ai_model_default(), description: m.settings_ai_model_default_hint() })
-    for (const model of choices?.models ?? []) {
+    // Before the service is asked, and until it answers, what the registry knows of the provider is
+    // offered, so that the model in use is named from the copy on the device.
+    for (const model of choices?.models ?? listed?.models ?? []) {
       options.push({ value: model.id, label: model.name || model.id, ...(model.name ? { description: model.id } : {}) })
     }
     // The model in use stays among them, though the service no longer lists it.
@@ -123,9 +178,11 @@
 
   const modelHint = $derived.by(() => {
     if (!endpoint) return m.settings_ai_off()
+    if (!endpoint.apiKey && listed?.needsKey && !choices?.listed) return m.settings_ai_model_registry()
+    // Nothing is read until the list is opened.
+    if (!inUse) return m.settings_ai_model_unasked()
     if (asking || !choices) return m.settings_ai_model_loading()
     if (choices.listed) return choices.models.length ? m.settings_ai_model_listed() : m.settings_ai_model_none()
-    if (!endpoint.apiKey && listed?.needsKey) return m.settings_ai_model_registry()
     return choices.models.length ? m.settings_ai_model_unlisted() : m.settings_ai_model_none()
   })
 
@@ -141,8 +198,10 @@
   const listHint = $derived.by(() => {
     if (reading) return m.settings_ai_list_refreshing()
     if (!catalogue) return m.settings_ai_list_never()
-    if (catalogue.from === 'saved') return m.settings_ai_list_saved()
-    if (catalogue.from === 'builtin') return m.settings_ai_list_builtin()
+    // The last read failed, so what is shown is what there was.
+    if (unreachable) return catalogue.from === 'saved' ? m.settings_ai_list_saved() : m.settings_ai_list_builtin()
+    // models.dev has never been read: only the well-known providers are listed.
+    if (catalogue.from === 'builtin') return m.settings_ai_list_never()
     const days = Math.floor((Date.now() - catalogue.at) / DAY_MS)
     return days ? m.settings_ai_list_days({ days }) : m.settings_ai_list_today()
   })
@@ -153,12 +212,13 @@
     return doc && /^https?:\/\//i.test(doc) ? doc : ''
   })
 
-  /** Reads the list. A copy less than a day old is already on the device and is used as it is,
-    *  unless the viewer asked for a fresh one; the service's models are read again with it. */
+  /** Reads the list from models.dev, when the provider list is opened with no copy from the last day,
+   *  or when Update is pressed. The service's models are read again with it. */
   async function refresh(force = false) {
     reading = true
     try {
       catalogue = await loadCatalogue({ force })
+      unreachable = catalogue.from !== 'registry'
       // The registry may have moved a provider or renamed it since it was picked.
       const provider = catalogue.providers.find((candidate) => candidate.id === $aiProvider)
       if (provider) {
@@ -190,10 +250,11 @@
     }
   }
 
-  onMount(() => { void refresh() })
+  // On arrival only what the device already has is read.
+  onMount(() => { void savedCatalogue().then((saved) => (catalogue = saved)) })
 </script>
 
-<SettingsChoiceRow settingKey="ai-provider" title={m.settings_ai_title()} ariaLabel={m.settings_ai_provider_label()} description={endpoint ? m.settings_ai_on() : m.settings_ai_off()} learnMore={m.settings_ai_learn_more()} value={$aiProvider} onChange={chooseProvider} options={providerOptions} searchable searchPlaceholder={m.settings_ai_search_providers()} searchEmpty={m.settings_ai_search_none()} />
+<SettingsChoiceRow settingKey="ai-provider" title={m.settings_ai_title()} ariaLabel={m.settings_ai_provider_label()} description={endpoint ? m.settings_ai_on() : m.settings_ai_off()} learnMore={m.settings_ai_learn_more()} value={$aiProvider} onChange={chooseProvider} onOpen={openProviders} options={providerOptions} searchable searchPlaceholder={m.settings_ai_search_providers()} searchEmpty={m.settings_ai_search_none()} />
 
 {#snippet keyHelp()}
   {#if keyLink}<a href={keyLink} target="_blank" rel="noopener noreferrer" data-focusable class="inline-flex min-h-9 items-center gap-2 font-semibold underline underline-offset-4">{m.settings_ai_get_key()} <ExternalLink size={12} /></a>{/if}
@@ -202,7 +263,7 @@
 {#if custom}
   <SettingsRow settingKey="ai-server" title={m.settings_ai_server()} description={m.settings_ai_server_hint()} controlLayout="stack">
     {#snippet control()}
-      <input type="text" bind:value={$aiBaseUrl} oninput={nameServer} data-focusable aria-label={m.settings_ai_server_label()} placeholder="http://127.0.0.1:11434/v1" spellcheck="false" autocomplete="off" class="h-10 w-full rounded-md bg-input px-3 text-sm sm:w-72" />
+      <input type="text" bind:value={$aiBaseUrl} oninput={nameServer} onblur={settleServer} data-focusable aria-label={m.settings_ai_server_label()} placeholder="http://127.0.0.1:11434/v1" spellcheck="false" autocomplete="off" class="h-10 w-full rounded-md bg-input px-3 text-sm sm:w-72" />
     {/snippet}
   </SettingsRow>
 {/if}
@@ -216,7 +277,7 @@
     </SettingsRow>
   {/key}
 
-  <SettingsChoiceRow settingKey="ai-model" title={m.settings_ai_model()} ariaLabel={m.settings_ai_model_label()} description={modelHint} value={$aiModel} onChange={chooseModel} options={modelOptions} searchable searchPlaceholder={m.settings_ai_search_models()} searchEmpty={m.settings_ai_search_none()} />
+  <SettingsChoiceRow settingKey="ai-model" title={m.settings_ai_model()} ariaLabel={m.settings_ai_model_label()} description={modelHint} value={$aiModel} onChange={chooseModel} onOpen={use} options={modelOptions} searchable searchPlaceholder={m.settings_ai_search_models()} searchEmpty={m.settings_ai_search_none()} />
   {#if typingName}
     <SettingsRow settingKey="ai-model-name" title={m.settings_ai_model_name()} description={m.settings_ai_model_name_hint()} controlLayout="stack">
       {#snippet control()}

@@ -193,8 +193,9 @@ describe('SettingsChoiceRow', () => {
   const source = read('./SettingsChoiceRow.svelte')
 
   it('is a SettingsRow whose control is an inline SelectMenu labelled by the row title', () => {
-    // The search box's own words go through, so a list of providers or models does not say "languages".
-    expect(source).toContain('<SelectMenu variant="inline" {value} {options} {onChange} {searchable} {searchPlaceholder} {searchEmpty} ariaLabel={ariaLabel ?? title} {preview} />')
+    // The search box's own words go through, so a list of providers or models does not say "languages",
+    // and so does the call for a list that reads something when it opens.
+    expect(source).toContain('<SelectMenu variant="inline" {value} {options} {onChange} {onOpen} {searchable} {searchPlaceholder} {searchEmpty} ariaLabel={ariaLabel ?? title} {preview} />')
     expect(source).toContain('<SettingsRow {title} {description} {learnMore} {settingKey} {control} />')
     expect(source).toContain("options: ComponentProps<typeof SelectMenu>['options']")
   })

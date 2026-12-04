@@ -22,7 +22,7 @@ vi.mock('./protocols', async () => {
 })
 
 import { askForPlugin, askModel, PLUGIN_ASKS_PER_MINUTE } from './ask'
-import { builtinCatalogue, CATALOGUE_MAX_AGE_MS, CATALOGUE_URL, isChatModel, loadCatalogue, mergeModels, parseCatalogue, type CatalogueProvider } from './catalogue'
+import { builtinCatalogue, CATALOGUE_MAX_AGE_MS, CATALOGUE_URL, isChatModel, loadCatalogue, mergeModels, parseCatalogue, savedCatalogue, type CatalogueProvider } from './catalogue'
 import { AiError } from './errors'
 import { addressName, clearModel, currentModel, modelChoices, modelSummary, pickCustomServer, pickProvider } from './model'
 import { aiApiKey, aiBaseUrl, aiModel, aiProtocol, aiProvider, aiProviderName } from '$lib/settings/ui'
@@ -140,6 +140,25 @@ describe('the models a service lists', () => {
 })
 
 describe('keeping the list on the device', () => {
+  it('is the built-in list on arrival when nothing was saved, and models.dev is not asked', async () => {
+    expect(await savedCatalogue()).toMatchObject({ from: 'builtin', at: 0 })
+    expect(mocks.http).not.toHaveBeenCalled()
+  })
+
+  it('is read on arrival from the device, whatever its age, without asking models.dev', async () => {
+    answers(200, { alpha: registry().alpha })
+    await loadCatalogue()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3 * CATALOGUE_MAX_AGE_MS)
+    mocks.http.mockClear()
+    const copy = await savedCatalogue()
+    expect(copy.from).toBe('registry')
+    expect(copy.providers.map((provider) => provider.id)).toContain('alpha')
+    expect(mocks.http).not.toHaveBeenCalled()
+    // Over a day old, it is read again only once the provider list is opened.
+    expect((await loadCatalogue()).from).toBe('registry')
+    expect(mocks.http).toHaveBeenCalledTimes(1)
+    clock.mockRestore()
+  })
   it('is the built-in list when models.dev cannot be reached and nothing was saved', async () => {
     answers(503, 'busy')
     const list = await loadCatalogue()

@@ -13,7 +13,7 @@ describe('SelectMenu preview card', () => {
   it('follows the hovered and the focused option, only for a menu that has a preview', () => {
     expect(source).toContain('onpointerenter={preview ? () => (previewValue = option.value) : undefined}')
     expect(source).toContain('onfocus={preview ? () => (previewValue = option.value) : undefined}')
-    expect(source).toContain("if (next) { query = ''; previewValue = undefined; measure() }")
+    expect(source).toContain("if (next) { query = ''; previewValue = undefined; measure(); onOpen?.() }")
   })
 
   it('is a decorative, portalled card that only exists while the menu is open', () => {

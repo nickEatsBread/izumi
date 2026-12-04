@@ -13,6 +13,7 @@
     value,
     options,
     onChange,
+    onOpen,
     searchable = false,
     searchPlaceholder,
     searchEmpty,
@@ -26,6 +27,8 @@
     value: string
     options: ComponentProps<typeof SelectMenu>['options']
     onChange: (value: string) => void
+    /** SelectMenu's: called when its menu opens. */
+    onOpen?: () => void
     searchable?: boolean
     /** SelectMenu's search box: what it asks for, and what it says when nothing matches. */
     searchPlaceholder?: string
@@ -38,7 +41,7 @@
 </script>
 
 {#snippet control()}
-  <SelectMenu variant="inline" {value} {options} {onChange} {searchable} {searchPlaceholder} {searchEmpty} ariaLabel={ariaLabel ?? title} {preview} />
+  <SelectMenu variant="inline" {value} {options} {onChange} {onOpen} {searchable} {searchPlaceholder} {searchEmpty} ariaLabel={ariaLabel ?? title} {preview} />
 {/snippet}
 
 <SettingsRow {title} {description} {learnMore} {settingKey} {control} />

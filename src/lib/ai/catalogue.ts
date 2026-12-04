@@ -199,7 +199,7 @@ const DATABASE = 'izumi-ai-catalogue'
 let store: UseStore | undefined
 const entries = () => (store ??= createStore(DATABASE, 'providers'))
 const SAVED = 'catalogue'
-/** How long the list is taken as current. */
+/** How long the list on the device is used as it is, once the provider list is opened. */
 export const CATALOGUE_MAX_AGE_MS = 24 * 60 * 60 * 1000
 /** The file was 6.7 MB in December 2026. Twice that is the most that will be read. */
 const MAX_BYTES = 14 * 1024 * 1024
@@ -216,9 +216,18 @@ const read = async (): Promise<Catalogue | undefined> => {
   try { return await get<Catalogue>(SAVED, entries()) } catch { return undefined }
 }
 
-/** The providers and models to offer. The list is read from models.dev at most once a day, kept on
- *  the device, and a day-old copy beats none: when models.dev cannot be reached, the saved copy is
- *  used, and failing that the built-in list. */
+/** What the device already has, whatever its age: the copy kept from models.dev, or the built-in
+ *  list when there is none. Nothing is asked of the network. This is what Settings shows on arrival. */
+export async function savedCatalogue(): Promise<Catalogue> {
+  // IndexedDB can be refused or full: the list is then read again when a list is opened, not missed.
+  const saved = await read()
+  return saved ? { ...saved, from: 'registry' } : { providers: builtinCatalogue(), at: 0, from: 'builtin' }
+}
+
+/** The providers and models to offer, for a viewer who has opened the provider list or asked for an
+ *  update. Nothing here runs on its own. A copy less than a day old is used as it is; otherwise
+ *  models.dev is read now and the copy is kept. When it cannot be reached, the saved copy is used,
+ *  and failing that the built-in list. */
 export async function loadCatalogue(options: { force?: boolean; signal?: AbortSignal } = {}): Promise<Catalogue> {
   const saved = await read()
   if (!options.force && saved && Date.now() - saved.at < CATALOGUE_MAX_AGE_MS) return { ...saved, from: 'registry' }

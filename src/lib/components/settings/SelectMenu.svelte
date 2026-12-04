@@ -32,6 +32,7 @@
     open = $bindable(false),
     options,
     onChange,
+    onOpen,
     className = '',
     ariaLabel,
     searchable = false,
@@ -49,6 +50,9 @@
     open?: boolean
     options: SelectOption[]
     onChange?: (value: string) => void
+    /** Called when the menu opens. A list that reads something from the network does so then,
+     *  and only then. */
+    onOpen?: () => void
     className?: string
     ariaLabel?: string
     searchable?: boolean
@@ -141,7 +145,7 @@
   }
 
   async function setOpen(next: boolean) {
-    if (next) { query = ''; previewValue = undefined; measure() }
+    if (next) { query = ''; previewValue = undefined; measure(); onOpen?.() }
     open = next
     if (!next) return
     await tick()
