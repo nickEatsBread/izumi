@@ -68,7 +68,7 @@ describe('settings section registry', () => {
 
   it('splits every section into its subcategories, Advanced last and flagged', () => {
     expect(SETTINGS_SECTIONS.map((section) => [section.id, section.subcategories.map((sub) => `${sub.id}: ${sub.title}`)])).toEqual([
-      ['playback', ['up-next: Up next and autoplay', 'skipping: Skipping', 'seeking: Seeking and scrubbing', 'player-window: Player window', 'quality: Quality and sources', 'controls: Controls', 'advanced: Advanced']],
+      ['playback', ['up-next: Up next and autoplay', 'skipping: Skipping', 'seeking: Seeking and scrubbing', 'player-window: Player window', 'quality: Quality and sources', 'controls: Controls', 'ai-model: AI model', 'advanced: Advanced']],
       ['subtitles', ['appearance: Appearance', 'styles: Saved styles', 'providers: Providers', 'translation: Translation', 'advanced: Advanced']],
       ['languages', ['app: App and titles', 'playback: Audio and subtitles', 'catalogs: Per catalog', 'sources: Sources and sub/dub', 'downloads: Downloads']],
       ['library', ['home: Platforms and Home', 'screens: Screens and themes', 'layouts: Layouts', 'ratings: Ratings and spoilers', 'notifications: Notifications', 'history: History', 'scenes: Scene bookmarks', 'features: Optional features', 'advanced: Advanced']],

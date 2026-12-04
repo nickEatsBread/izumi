@@ -25,8 +25,8 @@
     subtitleStripSdh,
     subtitleStripSdhHarder,
     subtitleRegexFilter, rememberSubtitleStylePerShow,
-    subtitleTranslationProvider, subtitleTranslationEndpoint, subtitleTranslationModel,
-    subtitleTranslationOpenAiKey, subtitleTranslationDeepLKey, subtitleTranslationGoogleKey,
+    aiBaseUrl, aiModel, aiProvider, aiProviderName,
+    subtitleTranslationProvider, subtitleTranslationDeepLKey, subtitleTranslationGoogleKey,
     type SubtitleTranslationProvider,
   } from '$lib/settings/ui'
   import CredentialField from '$lib/components/settings/CredentialField.svelte'
@@ -40,6 +40,7 @@
   import ExternalLink from '@lucide/svelte/icons/external-link'
   import { isAndroid } from '$lib/platform'
   import { m } from '$lib/paraglide/messages.js'
+  import { usesModel } from '$lib/player/subtitle-translation'
   import { savedSubtitleStyles, applyPresetGlobally, deleteSubtitlePreset, saveSubtitlePreset, type SubtitleStylePreset } from '$lib/settings/subtitle-presets'
 
   // Saved fonting presets (captured in the player). Applying one writes the appearance stores
@@ -172,11 +173,17 @@
   // only appears then.
   const translationOptions = [
     { value: '', label: m.settings_translation_none() },
-    { value: 'openai', label: m.settings_translation_openai(), description: m.settings_translation_openai_hint() },
+    { value: 'model', label: m.settings_translation_ai(), description: m.settings_translation_ai_hint() },
     { value: 'deepl', label: m.settings_translation_deepl(), description: m.settings_translation_deepl_option_hint() },
     { value: 'google', label: m.settings_translation_google(), description: m.settings_translation_google_option_hint() },
   ]
   const savedKey = (key: string) => (key.trim() ? m.settings_translation_saved() : m.settings_translation_not_set())
+  // The model is the one set up under Playback › AI model. This row only says which, and opens it.
+  const translationChoice = $derived(usesModel($subtitleTranslationProvider) ? 'model' : $subtitleTranslationProvider)
+  const aiModelSet = $derived(!!($aiProvider && $aiBaseUrl.trim()))
+  const aiModelRow = $derived(aiModelSet
+    ? m.settings_translation_ai_set({ provider: $aiProviderName || $aiProvider, model: $aiModel.trim() || m.settings_ai_model_default().toLowerCase() })
+    : m.settings_translation_ai_unset())
 </script>
 
 {#snippet openSubtitlesBadge()}<SubtitleProviderBadge provider="opensubtitles" />{/snippet}
@@ -329,21 +336,9 @@
   <!-- Translating a track from the player's Subtitles menu. The Android player has no such menu. -->
   {#if !$isAndroid}
     <SettingsSubcategory id="translation">
-      <SettingsChoiceRow settingKey="translation" title={m.settings_translation_title()} description={$subtitleTranslationProvider ? m.settings_translation_on() : m.settings_translation_off()} ariaLabel={m.settings_translation_service_label()} learnMore={m.settings_translation_learn_more()} value={$subtitleTranslationProvider} onChange={(value) => ($subtitleTranslationProvider = value as SubtitleTranslationProvider)} options={translationOptions} />
-      {#if $subtitleTranslationProvider === 'openai'}
-        <SettingsRow settingKey="translation-endpoint" title={m.settings_translation_endpoint()} description={m.settings_translation_endpoint_hint()} controlLayout="stack">
-          {#snippet control()}
-            <input type="text" bind:value={$subtitleTranslationEndpoint} data-focusable aria-label={m.settings_translation_endpoint_label()} placeholder="http://127.0.0.1:11434/v1" class="h-10 w-full rounded-md bg-input px-3 text-sm sm:w-48" />
-          {/snippet}
-        </SettingsRow>
-        <SettingsRow settingKey="translation-model" title={m.settings_translation_model()} description={m.settings_translation_model_hint()} controlLayout="stack">
-          {#snippet control()}
-            <input type="text" bind:value={$subtitleTranslationModel} data-focusable aria-label={m.settings_translation_model_label()} placeholder="gpt-4o-mini" class="h-10 w-full rounded-md bg-input px-3 text-sm sm:w-48" />
-          {/snippet}
-        </SettingsRow>
-        <SettingsRow settingKey="translation-key" title={m.settings_translation_api_key()} description={m.settings_translation_api_key_hint()} value={savedKey($subtitleTranslationOpenAiKey)}>
-          <CredentialField bind:value={$subtitleTranslationOpenAiKey} startOpen label={m.settings_translation_openai_key()} description={m.settings_translation_openai_key_hint()} />
-        </SettingsRow>
+      <SettingsChoiceRow settingKey="translation" title={m.settings_translation_title()} description={$subtitleTranslationProvider ? m.settings_translation_on() : m.settings_translation_off()} ariaLabel={m.settings_translation_service_label()} learnMore={m.settings_translation_learn_more()} value={translationChoice} onChange={(value) => ($subtitleTranslationProvider = value as SubtitleTranslationProvider)} options={translationOptions} />
+      {#if translationChoice === 'model'}
+        <SettingsRow settingKey="translation-model" title={m.settings_translation_ai()} description={aiModelRow} value={aiModelSet ? $aiModel.trim() : ''} href="/app/settings/playback#ai-model" chevron />
       {:else if $subtitleTranslationProvider === 'deepl'}
         <SettingsRow settingKey="translation-key" title={m.settings_translation_deepl_key()} description={m.settings_translation_deepl_hint()} value={savedKey($subtitleTranslationDeepLKey)}>
           <CredentialField bind:value={$subtitleTranslationDeepLKey} label={m.settings_translation_deepl_key()} startOpen description={m.settings_translation_key_hint()}>

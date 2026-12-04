@@ -15,10 +15,14 @@ vi.mock('$lib/player/session', async () => {
 vi.mock('$lib/settings/ui', async () => {
   const { writable } = await import('svelte/store')
   return {
-    subtitleTranslationProvider: writable('openai'),
-    subtitleTranslationEndpoint: writable('http://127.0.0.1:11434/v1'),
-    subtitleTranslationModel: writable('local-model'),
-    subtitleTranslationOpenAiKey: writable(''),
+    // A server on this device, picked under Playback › AI model.
+    aiProvider: writable('ollama'),
+    aiProviderName: writable('Ollama'),
+    aiProtocol: writable('openai'),
+    aiBaseUrl: writable('http://127.0.0.1:11434/v1'),
+    aiModel: writable('local-model'),
+    aiApiKey: writable(''),
+    subtitleTranslationProvider: writable('model'),
     subtitleTranslationDeepLKey: writable(''),
     subtitleTranslationGoogleKey: writable(''),
   }
@@ -26,7 +30,7 @@ vi.mock('$lib/settings/ui', async () => {
 vi.mock('./translate', () => ({ translateDocument: mocks.translate }))
 
 import { lateSubtitleRevision, playerLoadId, playerNotice } from '$lib/player/session'
-import { subtitleTranslationProvider } from '$lib/settings/ui'
+import { aiProvider, aiProviderName, subtitleTranslationProvider } from '$lib/settings/ui'
 import { TranslationError } from './providers'
 import { cancelSubtitleTranslation, isTranslatable, isTranslation, subtitleTranslation, translateSubtitleTrack, type TranslatableTrack } from './index'
 
@@ -73,7 +77,11 @@ describe('translating a track of the playing file', () => {
       return { translations: ['Bonjour'], untranslated: 0 }
     })
     expect(await translateSubtitleTrack(external, [audio, external], 'fr', cache)).toBe(true)
-    expect(mocks.translate.mock.calls[0][1]).toMatchObject({ provider: 'openai', model: 'local-model', target: { code: 'fr' } })
+    // The model is the one set up under Playback › AI model; no key for it is read here.
+    expect(mocks.translate.mock.calls[0][1]).toMatchObject({
+      provider: 'model', apiKey: '', target: { code: 'fr' },
+      model: { protocol: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', apiKey: '', model: 'local-model' },
+    })
     const path = mocks.invoke.mock.calls[0][1].path as string
     expect(path).toMatch(/^C:\/Temp\/izumi-translated-\d+\.srt$/)
     expect(mocks.invoke).toHaveBeenCalledWith('write_text_file', { path, contents: srt.replace('Hello', 'Bonjour') })
@@ -242,6 +250,34 @@ describe('a translation that does not finish', () => {
   it('is not started without a service', async () => {
     subtitleTranslationProvider.set('')
     expect(await translateSubtitleTrack(external, [external], 'fr', memory().cache)).toBe(false)
-    subtitleTranslationProvider.set('openai')
+    subtitleTranslationProvider.set('model')
+  })
+
+  it('reads nothing and says where to set one up when the service is the model and none is', async () => {
+    aiProvider.set('')
+    mocks.text.mockClear()
+    mocks.command.mockClear()
+    expect(await translateSubtitleTrack(external, [external], 'fr', memory().cache)).toBe(false)
+    expect(mocks.text).not.toHaveBeenCalled()
+    expect(mocks.translate).not.toHaveBeenCalled()
+    expect(mocks.command).not.toHaveBeenCalled()
+    expect(get(subtitleTranslation)).toMatchObject({ status: 'error', message: 'No AI model is set up. Choose one under Settings → Playback' })
+    aiProvider.set('ollama')
+  })
+
+  it('asks DeepL or Google with its own key, and never the model', async () => {
+    const { cache } = memory()
+    mocks.text.mockResolvedValue(srt)
+    mocks.translate.mockResolvedValue({ translations: ['Bonjour'], untranslated: 0 })
+    const { subtitleTranslationDeepLKey, subtitleTranslationGoogleKey } = await import('$lib/settings/ui')
+    for (const [service, store] of [['deepl', subtitleTranslationDeepLKey], ['google', subtitleTranslationGoogleKey]] as const) {
+      subtitleTranslationProvider.set(service)
+      store.set('service-key')
+      mocks.translate.mockClear()
+      expect(await translateSubtitleTrack(external, [external], 'fr', cache)).toBe(true)
+      expect(mocks.translate.mock.calls[0][1]).toMatchObject({ provider: service, apiKey: 'service-key', model: null })
+      store.set('')
+    }
+    subtitleTranslationProvider.set('model')
   })
 })

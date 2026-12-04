@@ -35,6 +35,8 @@
     className = '',
     ariaLabel,
     searchable = false,
+    searchPlaceholder = 'Search languages…',
+    searchEmpty = 'No matching language',
     floating = false,
     separator = '·',
     columns = false,
@@ -50,6 +52,9 @@
     className?: string
     ariaLabel?: string
     searchable?: boolean
+    /** What the search box asks for, and what it says when nothing matches. Default: the language lists'. */
+    searchPlaceholder?: string
+    searchEmpty?: string
     /** Render the desktop menu viewport-fixed instead of absolutely inside the trigger's parent.
      *  For a select that lives inside a scrolling or overflow-clipped container (a dialog body, a
      *  popover), where the absolute menu would be cut off at the container edge. */
@@ -226,7 +231,7 @@
 </script>
 
 {#snippet searchBox()}
-  <input bind:this={searchInput} bind:value={query} type="search" data-focusable aria-label={`Search ${ariaLabel ?? 'options'}`} placeholder="Search languages…" class="sticky top-0 mb-1 w-full rounded-md border border-border bg-background px-3 py-3 text-sm outline-none focus:border-foreground" />
+  <input bind:this={searchInput} bind:value={query} type="search" data-focusable aria-label={`Search ${ariaLabel ?? 'options'}`} placeholder={searchPlaceholder} class="sticky top-0 mb-1 w-full rounded-md border border-border bg-background px-3 py-3 text-sm outline-none focus:border-foreground" />
 {/snippet}
 
 {#snippet optionIcon(option: SelectOption, icon: string)}
@@ -265,7 +270,7 @@
     </button>
   {/each}
   </div>
-  {#if !filteredOptions.length}<p role="status" class="px-3 py-4 text-sm text-muted-foreground">No matching language</p>{/if}
+  {#if !filteredOptions.length}<p role="status" class="px-3 py-4 text-sm text-muted-foreground">{searchEmpty}</p>{/if}
 {/snippet}
 
 <div bind:this={root} class="relative {className}">

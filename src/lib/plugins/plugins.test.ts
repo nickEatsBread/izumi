@@ -56,6 +56,17 @@ describe('plugin manifest', () => {
     expect(() => parseManifest(key([{ label: 'x', url: 'javascript:alert(1)' }]))).toThrow('https')
   })
 
+  it('takes API 4 AI questions with the ai permission alone, which needs no address of its own', () => {
+    const scopes = ['player.events', 'player.subtitles', 'player.control', 'player.panel', 'ai']
+    const asks = { ...example(), pluginApi: 4, permissions: { scopes }, settings: [] }
+    const manifest = parseManifest(asks)
+    expect(manifest.permissions.scopes).toContain('ai')
+    expect(manifest.permissions.network).toBeUndefined()
+    // Being able to spend the viewer's key is a change the viewer is asked about again.
+    const without = parseManifest({ ...asks, permissions: { scopes: scopes.filter((scope) => scope !== 'ai') } })
+    expect(grantText(manifest)).not.toBe(grantText(without))
+  })
+
   it('hashes the grant independently of order, so only a real permission change asks again', () => {
     const a = parseManifest(example())
     const b = parseManifest({ ...example(), permissions: { ...example().permissions, scopes: [...example().permissions.scopes].reverse() } })

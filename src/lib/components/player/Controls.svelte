@@ -77,8 +77,8 @@
   import { trackLabel } from '$lib/player/track-label'
   import { providerBadge, candidateKey, isCandidateLoaded, subtitleErrorNotice, downloadArgs } from './online-subs'
   import { autoSyncSelectedSubtitle } from '$lib/player/subtitle-sync'
-  import { cancelSubtitleTranslation, defaultTranslationLanguage, findLanguage, isTranslatable, languageName, sameLanguage, subtitleTranslation, translateSubtitleTrack, TRANSLATION_LANGUAGES } from '$lib/player/subtitle-translation'
-  import { subtitleTranslationProvider, subtitleTranslationTarget } from '$lib/settings/ui'
+  import { cancelSubtitleTranslation, defaultTranslationLanguage, findLanguage, isTranslatable, languageName, sameLanguage, subtitleTranslation, translateSubtitleTrack, TRANSLATION_LANGUAGES, usesModel } from '$lib/player/subtitle-translation'
+  import { aiBaseUrl, aiProvider, subtitleTranslationProvider, subtitleTranslationTarget } from '$lib/settings/ui'
   import { playerLoadId } from '$lib/player/session'
   import { m } from '$lib/paraglide/messages.js'
   import ALargeSmall from '@lucide/svelte/icons/a-large-small'
@@ -993,6 +993,9 @@
   const translation = $derived($subtitleTranslation.loadId === $playerLoadId
     ? $subtitleTranslation
     : { status: 'idle' as const, done: 0, total: 0, message: '', loadId: $playerLoadId })
+  // The service is the shared AI model and the viewer has not set one up: said here, rather than
+  // after a press that would read the track for nothing.
+  const translateNoModel = $derived(usesModel($subtitleTranslationProvider) && !($aiProvider && $aiBaseUrl.trim()))
   function openTranslate() {
     openDetail('translate')
     // The track showing now is offered first; a choice outlives the menu.
@@ -1619,11 +1622,14 @@
                             {#if translateSameLanguage}
                               <p class="px-3 py-2 text-xs text-white/55">{m.player_translation_same_language({ language: languageName(translateTarget) })}</p>
                             {/if}
+                            {#if translateNoModel}
+                              <p class="px-3 py-2 text-xs text-white/55">{m.player_translation_err_model_unset()}</p>
+                            {/if}
                             {#if translation.message}<p class="px-3 py-2 text-xs text-white/55">{translation.message}</p>{/if}
                             {#if !translateSources.length}
                               <p class="px-3 py-2 text-white/40">{m.player_translation_no_tracks()}</p>
                             {/if}
-                            <button data-part="player.menu.item" data-focusable disabled={!translateSources.length} onclick={startTranslation} class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-primary transition hover:bg-white/10 disabled:opacity-40 disabled:hover:bg-transparent">
+                            <button data-part="player.menu.item" data-focusable disabled={!translateSources.length || translateNoModel} onclick={startTranslation} class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-primary transition hover:bg-white/10 disabled:opacity-40 disabled:hover:bg-transparent">
                               <span class="truncate">{m.player_translation_start()}</span>
                             </button>
                           {/if}

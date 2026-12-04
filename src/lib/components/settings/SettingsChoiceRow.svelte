@@ -14,6 +14,8 @@
     options,
     onChange,
     searchable = false,
+    searchPlaceholder,
+    searchEmpty,
     ariaLabel,
     preview,
   }: {
@@ -25,6 +27,9 @@
     options: ComponentProps<typeof SelectMenu>['options']
     onChange: (value: string) => void
     searchable?: boolean
+    /** SelectMenu's search box: what it asks for, and what it says when nothing matches. */
+    searchPlaceholder?: string
+    searchEmpty?: string
     /** Default: the row title. */
     ariaLabel?: string
     /** SelectMenu's hover/focus preview card. */
@@ -33,7 +38,7 @@
 </script>
 
 {#snippet control()}
-  <SelectMenu variant="inline" {value} {options} {onChange} {searchable} ariaLabel={ariaLabel ?? title} {preview} />
+  <SelectMenu variant="inline" {value} {options} {onChange} {searchable} {searchPlaceholder} {searchEmpty} ariaLabel={ariaLabel ?? title} {preview} />
 {/snippet}
 
 <SettingsRow {title} {description} {learnMore} {settingKey} {control} />

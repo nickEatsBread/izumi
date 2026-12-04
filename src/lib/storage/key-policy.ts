@@ -21,7 +21,7 @@ const PROFILE_PREFIX = /^izumi-profile:[A-Za-z0-9_-]{1,100}:/
 const SECRET_KEYS: ReadonlySet<string> = new Set([
   'debrid-key', 'stremio-addon-urls', 'disabled-sources', 'tracker-feed-urls',
   'subdl-api-key', 'jimaku-api-key', 'tmdb-read-token', 'omdb-api-key',
-  'subtitle-translation-openai-key', 'subtitle-translation-deepl-key', 'subtitle-translation-google-key',
+  'ai-api-key', 'subtitle-translation-deepl-key', 'subtitle-translation-google-key',
   'anilist-token', 'mal-token', 'mal-refresh', 'kitsu-token', 'kitsu-refresh',
   'nuvio-auth-tokens-v1', 'stremio-account-token', 'stremio-sync-credential-baseline-v1',
   'stremio-account-email', 'stremio-account-id',

@@ -49,7 +49,7 @@ A plugin entry pins its `plugin.json`, which pins its code:
 }
 ```
 
-`url` is https and `bytes` at most 64 KB. izumi runs plugin APIs 1, 2 and 3; an entry for a newer
+`url` is https and `bytes` at most 64 KB. izumi runs plugin APIs 1 to 4; an entry for a newer
 one stays listed, and its page says it needs a newer izumi.
 
 **Settings → Sources and store → Plugins (beta)** lists them like the Themes page lists themes:
@@ -102,6 +102,31 @@ floating one. It leaves when the segment ends, the controls go, the plugin clear
 stops. An episode with no skip window gets no card, and one card shows at a time: the first enabled
 plugin with one for that part.
 
+## Plugin API 4: asking the AI model
+
+API 4 adds one thing: a plugin can ask the **one AI model the viewer set up** under Settings →
+Playback → AI model. The plugin brings no key and no server address of its own. It sends a question
+and gets the answer; the key and the address stay with izumi.
+
+```json
+"permissions": { "scopes": ["player.events", "player.subtitles", "player.control", "player.panel", "ai"] }
+```
+
+- **`ai`** is the permission. The install page says: "Ask the AI model you have set up a question, on
+  your key". A plugin that adds it in an update asks the viewer again.
+- **`izumi.ai.model()`** answers `{ provider, model }`, the provider's name and the model's, or
+  `null` when the viewer has not set one up. There is no key and no address in it.
+- **`izumi.ai.ask({ prompt, system?, maxTokens? })`** answers the model's text. `prompt` is required
+  and may be 120,000 characters (an episode's subtitles fit), `system` 8,000, and `maxTokens` caps the
+  answer at 8,192 of the service's own tokens. Nothing streams and a question cannot be cancelled:
+  one question, one answer, within 30 seconds.
+- A plugin may ask 30 questions a minute, on the viewer's key. The next is refused until the minute
+  has passed.
+- A failure rejects with an `Error` whose message starts with its kind, then a sentence:
+  `unset` (no model is set up), `auth`, `quota`, `rate`, `endpoint`, `network` or `response`. `rate`
+  says how long to wait when the service said. A plugin may show the sentence as it is, or act on
+  the kind.
+
 ## The marketplace
 
 Every listing in izumi-plugins pins one commit of its author's repository. Its CI reads what the
@@ -147,6 +172,7 @@ and the pack format (`src/lib/packs/format.ts`). Change the rule here first, the
 | Store manager (add, hide, remove stores) | `src/lib/components/store/StoresDialog.svelte` |
 | Installing an entry (themes, plugins and packs hand off to their own pages) | `src/lib/store/install.ts` |
 | Plugin format, install and sandbox | `src/lib/plugins/` |
+| A plugin asking the AI model the viewer set up (Plugin API 4) | `src/lib/plugins/ai.ts`, `src/lib/plugins/host.ts`, `src/lib/ai/` |
 | Plugins page | `src/routes/app/settings/plugins/+page.svelte`, `src/lib/components/plugins/` |
 | Package origins | `src/lib/store/origins.ts` |
 | Pack format, review and setup | `src/lib/packs/`, `src/lib/components/packs/PackFlow.svelte`, `src/routes/app/pack/` |

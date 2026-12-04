@@ -1,16 +1,17 @@
-/** Plugin package format, API 3 (docs/navigator-player-and-ai-jump.md, "Plugin runtime"). A plugin is
+/** Plugin package format, API 4 (docs/navigator-player-and-ai-jump.md, "Plugin runtime"). A plugin is
  *  `plugin.json` plus one `main.js` module whose SHA-256 the manifest pins. API 2 added the `signin`
  *  permission, plugin secrets, the settings account block and setting links; API 1 plugins still run.
  *  API 3 added the player card: the `player.card` permission, `ui.setCard`, and the opening and ending
- *  windows in `player.status`. This file imports nothing: the plugin marketplace's validator copies
- *  it on its own. */
+ *  windows in `player.status`. API 4 added the `ai` permission and `izumi.ai`: asking the one AI model
+ *  the viewer set up, without ever seeing its key. This file imports nothing: the plugin marketplace's
+ *  validator copies it on its own. */
 
-export const PLUGIN_API = 3
+export const PLUGIN_API = 4
 export const MAX_MANIFEST_BYTES = 64 * 1024
 export const MAX_MAIN_BYTES = 2 * 1024 * 1024
 
 /** Scopes a plugin can ask for. Everything else (its own panel, settings, storage, timers) needs none. */
-export const PLUGIN_SCOPES = ['network', 'signin', 'player.events', 'player.control', 'player.subtitles', 'player.panel', 'player.card'] as const
+export const PLUGIN_SCOPES = ['network', 'signin', 'player.events', 'player.control', 'player.subtitles', 'player.panel', 'player.card', 'ai'] as const
 export type PluginScope = (typeof PLUGIN_SCOPES)[number]
 
 export const SCOPE_TEXT: Record<PluginScope, string> = {
@@ -21,6 +22,7 @@ export const SCOPE_TEXT: Record<PluginScope, string> = {
   'player.subtitles': 'Read the text of the subtitle track you have on',
   'player.panel': 'Show a panel in the player',
   'player.card': 'Show a card over the video while an opening or ending plays',
+  ai: 'Ask the AI model you have set up a question, on your key',
 }
 
 export type PluginSettingType = 'text' | 'secret' | 'toggle' | 'select' | 'number' | 'url'

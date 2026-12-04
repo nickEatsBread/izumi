@@ -34,7 +34,7 @@ describe('credential editor', () => {
     const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
     expect(read('./TorrentDebridSettings.svelte')).toMatch(/<CredentialField bind:value=\{\$debridKey\}[^>]*\bsendFromPhone\b/)
     // One count per page, so that a field added to one is seen here.
-    for (const [page, fields] of [['../../../routes/app/settings/library/+page.svelte', 2], ['../../../routes/app/settings/subtitles/+page.svelte', 5]] as const) {
+    for (const [page, fields] of [['../../../routes/app/settings/library/+page.svelte', 2], ['../../../routes/app/settings/subtitles/+page.svelte', 4]] as const) {
       const tags = read(page).match(/<CredentialField[^>]*>/g) ?? []
       expect(tags.length, page).toBe(fields)
       for (const tag of tags) expect(tag).not.toContain('sendFromPhone')

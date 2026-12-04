@@ -98,6 +98,9 @@ export const WORKER_PRELUDE = `self.onmessage = async (event) => {
     },
     player: Object.freeze({ status: () => call('player.status'), subtitles: () => call('player.subtitles'), seek: (seconds) => call('player.seek', seconds) }),
     ui: Object.freeze({ setPanel: (state) => call('ui.setPanel', state), setAccount: (state) => call('ui.setAccount', state), notice: (text) => call('ui.notice', text), setCard: (state) => call('ui.setCard', state) }),
+    // The one AI model the viewer set up. The plugin sends a question and gets the answer: the key
+    // and the service's address stay with izumi.
+    ai: Object.freeze({ model: () => call('ai.model'), ask: (question) => call('ai.ask', question) }),
     log: (...parts) => call('log', 'info', parts.map(String).join(' ')),
     on: (name, handler) => { handlers[name] = handler },
   })

@@ -57,6 +57,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
       { id: 'player-window', title: 'Player window' },
       { id: 'quality', title: 'Quality and sources' },
       { id: 'controls', title: 'Controls' },
+      { id: 'ai-model', title: 'AI model' },
       ADVANCED,
     ],
   },
