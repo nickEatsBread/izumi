@@ -3,7 +3,7 @@
 import type { QualityPreset } from '$lib/settings/ui'
 import { invoke } from '@tauri-apps/api/core'
 import { get, writable } from 'svelte/store'
-import { videoQualityPreset, rawMpvOptions } from '$lib/settings/ui'
+import { videoQualityPreset, rawMpvOptions, forceSoftwareDecoding } from '$lib/settings/ui'
 
 /** Every mpv render key any preset can touch. A preset is COMPLETE over this set (unset → default),
  *  so downgrading a preset actively clears a heavier option instead of leaving it stuck on. */
@@ -116,6 +116,15 @@ export const qualityNotice = writable<string>('')
 /** Managed-key names whose LIVE apply failed — only surfaced in Custom mode (typo, or init-only). */
 export const qualityFailedKeys = writable<string[]>([])
 
+/** The render options plus the viewer's "Force software decoding" switch. `hwdec` is fixed when an
+ *  mpv core is created, so it travels with this set: desktop and Android both replay it at the next
+ *  core. Off sends nothing, so the core keeps the decoder it was built with. On, it outranks a raw
+ *  `hwdec=` line in Custom options. */
+export function renderOptsWithDecode(opts: [string, string][], forceSoftwareDecoding: boolean): [string, string][] {
+  if (!forceSoftwareDecoding) return opts
+  return [...opts.filter(([key]) => key !== 'hwdec'), ['hwdec', 'no']]
+}
+
 /** Resolve the current preset (downloading the upscale shaders first for Anime) and push the option
  *  set to the backend. Shader-download failure falls back to the shader-less High Quality chain. */
 export async function applyRenderOpts(): Promise<void> {
@@ -140,7 +149,7 @@ export async function applyRenderOpts(): Promise<void> {
   } else {
     qualityNotice.set('')
   }
-  const opts = resolvePreset(preset, raw, shaderPath)
+  const opts = renderOptsWithDecode(resolvePreset(preset, raw, shaderPath), get(forceSoftwareDecoding))
   const failed = await pushRenderOpts(opts)
   // Built-in presets only use known-good keys, so failures there are init-only (ignore). In Custom,
   // surface the keys that had no live effect so the user can spot a typo.
@@ -173,5 +182,6 @@ export function startQualitySync(): void {
   let first = true
   videoQualityPreset.subscribe(() => { if (!first) void applyRenderOpts() })
   rawMpvOptions.subscribe(() => { if (!first) void applyRenderOpts() })
+  forceSoftwareDecoding.subscribe(() => { if (!first) void applyRenderOpts() })
   first = false
 }

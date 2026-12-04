@@ -23,7 +23,7 @@ const ROWS: Record<string, string[]> = {
   quality: ['auto-play-the-best-source', 'preferred-quality', 'continue-watching-source'],
   controls: [],
   advanced: [
-    'rendering-preset', 'custom-mpv-options', 'windows-driver-upscaling', 'player-cache-size', 'player-cache-custom',
+    'rendering-preset', 'custom-mpv-options', 'force-software-decoding', 'windows-driver-upscaling', 'player-cache-size', 'player-cache-custom',
     'audio-processing', 'home-theatre-audio', 'audio-output', 'dolby-digital', 'dolby-digital-plus', 'dolby-truehd',
     'dts', 'dts-hd-dts-x', 'exclusive-audio-device', 'mpv-audio-device', 'dolby-vision-source-handling',
     'enable-external-player', 'external-video-player', 'animate-player-progress-controls', 'subtitle-line-navigation',
@@ -53,6 +53,7 @@ const SEARCH: Array<[string, string, boolean]> = [
   ['Preferred quality', 'quality', false],
   ['Hotkeys', 'controls', false],
   ['Rendering preset', 'advanced', true],
+  ['Force software decoding', 'advanced', true],
   ['Player cache size', 'advanced', true],
   ['Audio processing', 'advanced', true],
   ['Home-theatre audio', 'advanced', true],
