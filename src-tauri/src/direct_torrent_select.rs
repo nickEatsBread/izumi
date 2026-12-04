@@ -11,7 +11,8 @@ pub(crate) struct TorrentFile {
     pub(crate) length: u64,
 }
 
-fn is_video(name: &str) -> bool {
+/// Whether a torrent file can be selected for playback, by extension.
+pub(crate) fn is_video(name: &str) -> bool {
     let ext = name.rsplit('.').next().unwrap_or_default();
     VIDEO_EXTENSIONS
         .iter()

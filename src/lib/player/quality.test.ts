@@ -6,9 +6,45 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(
 import {
   resolvePreset, parseRawOptions, MANAGED_KEYS, shaderList,
   ANIME_SHADER_VARIANTS, SHADER_VARIANT_RE, applyRenderOpts, qualityNotice, userFilterChains,
+  renderOptsWithDecode,
 } from './quality'
-import { videoQualityPreset } from '$lib/settings/ui'
+import { forceSoftwareDecoding, rawMpvOptions, videoQualityPreset } from '$lib/settings/ui'
 import { get } from 'svelte/store'
+
+describe('Force software decoding', () => {
+  // The last push: the switch may have sent an earlier set in the same test.
+  const sent = () =>
+    (invoke.mock.calls.filter(([c]) => c === 'player_set_render_opts').at(-1)![1] as { opts: [string, string][] }).opts
+  beforeEach(() => {
+    invoke.mockReset()
+    invoke.mockResolvedValue([])
+    forceSoftwareDecoding.set(false)
+    rawMpvOptions.set('')
+    videoQualityPreset.set('standard')
+  })
+
+  it('sends no hwdec while the switch is off, so a core keeps the decoder it was built with', async () => {
+    await applyRenderOpts()
+    expect(sent().some(([key]) => key === 'hwdec')).toBe(false)
+    forceSoftwareDecoding.set(true)
+    await applyRenderOpts()
+    expect(sent().filter(([key]) => key === 'hwdec')).toEqual([['hwdec', 'no']])
+  })
+
+  it('outranks a raw hwdec line in Custom options and leaves the rest alone', async () => {
+    videoQualityPreset.set('custom')
+    rawMpvOptions.set('scale=lanczos\nhwdec=auto-safe')
+    forceSoftwareDecoding.set(true)
+    await applyRenderOpts()
+    expect(sent().filter(([key]) => key === 'hwdec')).toEqual([['hwdec', 'no']])
+    expect(sent()).toContainEqual(['scale', 'lanczos'])
+  })
+
+  it('leaves the option set itself alone while off', () => {
+    const opts: [string, string][] = [['scale', 'bilinear']]
+    expect(renderOptsWithDecode(opts, false)).toBe(opts)
+  })
+})
 
 describe('resolvePreset', () => {
   it('standard is spline36 + deband off and complete over managed keys', () => {

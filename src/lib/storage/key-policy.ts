@@ -30,16 +30,20 @@ const SECRET_KEYS: ReadonlySet<string> = new Set([
 const SECRET_PREFIXES = ['opensubtitles-', 'simkl-', 'trakt-', 'plugin-secret-'] as const
 
 /** Sign-in in flight and session state: never exported, never restored. The last three live in
- *  sessionStorage today; they are listed so that moving one to localStorage cannot leak it. */
+ *  sessionStorage today; they are listed so that moving one to localStorage cannot leak it. The
+ *  airing schedule is a cache the tracker lists rebuild, and it names the tracker it was built for. */
 const TRANSIENT_KEYS: ReadonlySet<string> = new Set([
   'trakt-browser-auth-v1', 'companion-client-restore-v1',
   'companion-client-claim-v1', 'izumi-unlocked-profile-v1', 'izumi-reset-requested',
+  'airing-notification-schedule', 'plugin-updates-announced-v1',
 ])
 
 /** This install's identity (owner decision 15): never exported, even with secrets. A restore never
- *  carries another device's sync membership or TV pairing; the user rejoins sync and pairs the TV again. */
+ *  carries another device's sync membership or TV pairing; the user rejoins sync and pairs the TV again.
+ *  Plugins are installed per device, so their switches stay with them. */
 const DEVICE_KEYS: ReadonlySet<string> = new Set([
   'izumi-active-profile-v1', 'watch-party-device-id-v1', 'nuvio-client-id-v1', 'installed-plugins-v1', 'plugins-enabled-v1',
+  'plugin-auto-update-v1',
   'cloudflare-sync-config-v1', 'cloudflare-sync-setup-secret-v1', 'sync-provider-v1', 'sync-device-name',
   'paired-tizen-companions-v1', 'paired-tizen-progress-applied-v1', 'companion-discovery-saves-v1',
   'izumi-pin-throttle-v1',

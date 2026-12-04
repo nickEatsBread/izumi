@@ -34,14 +34,17 @@
   import ListEditor from '$lib/components/detail/ListEditor.svelte'
   import ScoreScale from '$lib/components/detail/ScoreScale.svelte'
   import { connectedTrackerLabels } from '$lib/player/series-rating'
+  import { setAiringMuted } from '$lib/notifications/airing'
   import { incognito } from '$lib/stores/incognito'
-  import { ratingOnPage } from '$lib/settings/ui'
+  import { airingNotificationMuted, airingNotifications, ratingOnPage } from '$lib/settings/ui'
   import LocalListPicker from '$lib/components/library/LocalListPicker.svelte'
   import OptionsSheet, { type SheetGroup } from '$lib/components/detail/OptionsSheet.svelte'
   import { describeFocus, restoreFocus, type FocusDescriptor } from '$lib/nav/focus-memory'
   import { WATCHLIST_ID, localLibrary, localTrackingForMedia, localTrackingKey, localTrackingRemoved, mediaIsInLocalList, mediaIsSaved, toggleMediaInLocalList } from '$lib/library/local-lists'
   import BookmarkPlus from '@lucide/svelte/icons/bookmark-plus'
   import BookmarkCheck from '@lucide/svelte/icons/bookmark-check'
+  import BellOff from '@lucide/svelte/icons/bell-off'
+  import BellRing from '@lucide/svelte/icons/bell-ring'
   import Plus from '@lucide/svelte/icons/plus'
   import ListPlus from '@lucide/svelte/icons/list-plus'
   import ListChecks from '@lucide/svelte/icons/list-checks'
@@ -637,6 +640,13 @@
       },
       { id: 'lists', label: savedLocally ? 'Saved to your lists' : 'Save to a list', icon: savedLocally ? ListChecks : ListPlus, onselect: () => { optionsOpen = false; showLocalLists = true } },
       { id: 'tracker', label: 'Track on AniList / MyAnimeList', detail: effStatus ? STATUS_LABEL[effStatus] : undefined, icon: ListChecks, onselect: () => { optionsOpen = false; showEditor = true } },
+      // One noisy show can be silenced from its own page, and only while the alerts are on.
+      ...($airingNotifications && media ? [{
+        id: 'airing-mute',
+        label: $airingNotificationMuted[media.id] ? 'Unmute airing notifications' : 'Mute airing notifications',
+        icon: $airingNotificationMuted[media.id] ? BellRing : BellOff,
+        onselect: () => { if (media) setAiringMuted(media.id, !$airingNotificationMuted[media.id]) },
+      }] : []),
     ],
   }])
   // "Your rating" sits on the page itself once the viewer has actually watched something — rating a

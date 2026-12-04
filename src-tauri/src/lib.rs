@@ -5936,6 +5936,83 @@ fn take_pending_magnet() -> Option<String> {
     PENDING_MAGNET.lock().ok().and_then(|mut slot| slot.take())
 }
 
+/// Media files the OS handed us on the command line — "Open with", a drop on the app's icon, an
+/// explicit launch — waiting for the frontend to open them.
+///
+/// Like the magnet above, this is passive: izumi registers no file associations. Tauri's
+/// installers make an associated app the *default* handler for an extension (its `APP_ASSOCIATE`
+/// writes the default of `Software\Classes\.ext`), which would take over the viewer's own video
+/// player with no consent. Only what was explicitly handed to the executable is acted on.
+static PENDING_OPEN_FILES: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(None);
+
+/// Tells the frontend that files are waiting: the app was already up when they arrived.
+const OPEN_FILES_EVENT: &str = "open-files-pending";
+
+/// The extensions the frontend opens, mirroring `src/lib/open-file.ts` plus `torrent`.
+const OPEN_FILE_EXTENSIONS: [&str; 31] = [
+    "mkv", "mp4", "m4v", "webm", "avi", "mov", "ts", "m2ts", "mts", "ogm", "flv", "wmv", "mpg",
+    "mpeg", "3gp", "srt", "ass", "ssa", "vtt", "sub", "mka", "mp3", "aac", "flac", "opus", "wav",
+    "ac3", "eac3", "m4a", "dts", "torrent",
+];
+
+/// The media files in a process argument list (argv, including the binary name). Flags and links
+/// are left alone. "Open with" always hands over an absolute path; a relative one came from a
+/// terminal and is taken from `current_dir`.
+fn open_files_from_args<S: AsRef<str>, I: IntoIterator<Item = S>>(
+    args: I,
+    current_dir: Option<&std::path::Path>,
+) -> Option<Vec<String>> {
+    let files = args
+        .into_iter()
+        .filter_map(|arg| {
+            let arg = arg.as_ref().trim();
+            let path = std::path::Path::new(arg);
+            // A magnet's display name can end in a video extension, and it has no `://`.
+            let media = !arg.is_empty()
+                && !arg.starts_with('-')
+                && !arg.to_ascii_lowercase().starts_with("magnet:")
+                && !arg.contains("://")
+                && path
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(|extension| {
+                        OPEN_FILE_EXTENSIONS
+                            .contains(&extension.to_ascii_lowercase().as_str())
+                    });
+            if !media {
+                return None;
+            }
+            Some(match current_dir {
+                Some(dir) if !path.is_absolute() => dir.join(arg).to_string_lossy().into_owned(),
+                _ => arg.to_string(),
+            })
+        })
+        .collect::<Vec<_>>();
+    (!files.is_empty()).then_some(files)
+}
+
+/// Keep files for the frontend to take, and tell it when the app is already up.
+fn queue_open_files(files: Vec<String>, app: Option<&AppHandle>) {
+    if files.is_empty() {
+        return;
+    }
+    if let Ok(mut slot) = PENDING_OPEN_FILES.lock() {
+        slot.get_or_insert_with(Vec::new).extend(files);
+    }
+    if let Some(app) = app {
+        let _ = app.emit(OPEN_FILES_EVENT, ());
+    }
+}
+
+/// Hand the frontend the media files izumi was asked to open, once. `None` on a normal launch.
+#[tauri::command]
+fn take_pending_open_files() -> Option<Vec<String>> {
+    PENDING_OPEN_FILES
+        .lock()
+        .ok()
+        .and_then(|mut slot| slot.take())
+}
+
 /// Opt-in bring-up for Gamescope's native Wayland/layer-shell player path.
 ///
 /// The tested SteamOS image accepted a Wayland connection but did not present GTK's toplevel, so
@@ -6072,6 +6149,15 @@ pub fn run() {
             if let Some(url) = magnet_from_args(_args.iter().map(String::as_str)) {
                 let _ = app.emit("deep-link://new-url", vec![url]);
             }
+            // Media files are handed over the same way.
+            queue_open_files(
+                open_files_from_args(
+                    _args.iter().map(String::as_str),
+                    Some(std::path::Path::new(&_cwd)),
+                )
+                .unwrap_or_default(),
+                Some(app),
+            );
         }))
         .plugin(reset::startup_plugin());
     #[cfg(not(target_os = "android"))]
@@ -6172,6 +6258,14 @@ pub fn run() {
                 if let Ok(mut slot) = PENDING_MAGNET.lock() {
                     *slot = Some(url);
                 }
+            }
+            // Media files opened the same way wait for the frontend too (see PENDING_OPEN_FILES).
+            #[cfg(not(target_os = "android"))]
+            if let Some(files) = open_files_from_args(
+                std::env::args(),
+                std::env::current_dir().ok().as_deref(),
+            ) {
+                queue_open_files(files, None);
             }
             // Claim our configured scheme — ours alone, so registering it needs no consent — but
             // NEVER let that abort startup: on Linux the plugin shells out to
@@ -6807,6 +6901,7 @@ pub fn run() {
             reset::reset_local_data,
             open_developer_tools,
             take_pending_magnet,
+            take_pending_open_files,
             player_play,
             player_play_embedded,
             prepare_player,
@@ -6947,6 +7042,7 @@ pub fn run() {
             drm_download::drm_download_cancel,
             direct_torrent::torrent_engine_warmup,
             direct_torrent::torrent_metadata_prefetch,
+            direct_torrent::torrent_list_files,
             direct_torrent::torrent_playback_cancel_start,
             direct_torrent::torrent_playback_url,
             direct_torrent::torrent_playback_player_attached,
@@ -7002,6 +7098,9 @@ pub fn run() {
         // Always answers None on Android (no argv), but keeping it registered means the shared
         // deep-link bootstrap doesn't have to branch per platform.
         take_pending_magnet,
+        // The same for media files handed over by the OS: there is no argv on Android, but the
+        // shared bootstrap need not branch.
+        take_pending_open_files,
         module_status,
         module_request,
         module_retry,
@@ -7048,6 +7147,7 @@ pub fn run() {
         download::reveal_in_folder,
         direct_torrent::torrent_engine_warmup,
         direct_torrent::torrent_metadata_prefetch,
+        direct_torrent::torrent_list_files,
         direct_torrent::torrent_playback_cancel_start,
         direct_torrent::torrent_playback_url,
         direct_torrent::torrent_playback_player_attached,
@@ -7104,6 +7204,17 @@ pub fn run() {
         .build(isolate_dev_context(tauri::generate_context!()))
         .expect("error while running tauri application")
         .run(|_app, _event| {
+            // macOS hands over files opened at launch or later as an event, never as arguments.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &_event {
+                queue_open_files(
+                    urls.iter()
+                        .filter_map(|url| url.to_file_path().ok())
+                        .map(|path| path.to_string_lossy().into_owned())
+                        .collect(),
+                    Some(_app),
+                );
+            }
             #[cfg(not(target_os = "android"))]
             if let tauri::RunEvent::Exit = _event {
                 extension_service::stop_all_on_exit(_app);
@@ -7432,6 +7543,77 @@ mod deep_link_tests {
         assert!(mobile.iter().any(|d| d["scheme"]
             .as_array()
             .is_some_and(|s| s.iter().any(|s| s == "izumi"))));
+    }
+
+    #[test]
+    fn picks_up_media_files_from_the_command_line() {
+        let episode = "C:\\Videos\\Show S01\\Episode 1.mkv";
+        assert_eq!(
+            open_files_from_args(["izumi.exe", episode], None),
+            Some(vec![episode.to_string()])
+        );
+        // Several at once and in either letter case; flags, links and other files are left alone.
+        assert_eq!(
+            open_files_from_args(
+                [
+                    "izumi",
+                    "--minimized",
+                    "a.MKV",
+                    "b.ass",
+                    "c.torrent",
+                    "izumi://anime/21",
+                    // A magnet's display name can end in a video extension.
+                    "magnet:?xt=urn:btih:abc&dn=Show.S01.mkv",
+                    "notes.txt",
+                ],
+                None
+            ),
+            Some(vec![
+                "a.MKV".to_string(),
+                "b.ass".to_string(),
+                "c.torrent".to_string()
+            ])
+        );
+        // A relative path came from a terminal: it is taken from where that instance was launched.
+        let dir = std::path::Path::new("/home/viewer");
+        assert_eq!(
+            open_files_from_args(["izumi", "Episode 2.mp4"], Some(dir)),
+            Some(vec![dir
+                .join("Episode 2.mp4")
+                .to_string_lossy()
+                .into_owned()])
+        );
+        assert_eq!(open_files_from_args(["izumi"], None), None);
+    }
+
+    #[test]
+    fn handed_over_files_are_kept_until_the_frontend_takes_them_once() {
+        queue_open_files(Vec::new(), None);
+        assert_eq!(take_pending_open_files(), None);
+        queue_open_files(vec!["a.mkv".into()], None);
+        queue_open_files(vec!["b.ass".into()], None);
+        assert_eq!(
+            take_pending_open_files(),
+            Some(vec!["a.mkv".to_string(), "b.ass".to_string()])
+        );
+        assert_eq!(take_pending_open_files(), None);
+    }
+
+    /// The same consent rule as for magnets: a `fileAssociations` entry makes izumi the default
+    /// program for that extension, because Tauri's installer writes the default of
+    /// `Software\Classes\.ext` for each one. Opening files stays something the viewer asks for.
+    #[test]
+    fn config_never_claims_file_extensions_automatically() {
+        for text in [
+            include_str!("../tauri.conf.json"),
+            include_str!("../tauri.dev.conf.json"),
+        ] {
+            let config: serde_json::Value = serde_json::from_str(text).unwrap();
+            assert!(
+                config["bundle"].get("fileAssociations").is_none(),
+                "file associations must never be registered"
+            );
+        }
     }
 }
 

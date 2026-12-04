@@ -299,6 +299,10 @@ export type QualityPreset = 'performance' | 'standard' | 'high' | 'anime' | 'cus
 export const videoQualityPreset = persisted<QualityPreset>('video-quality-preset', 'standard')
 /** Raw mpv render options (one `key=value` per line) for the Custom preset. */
 export const rawMpvOptions = persisted<string>('video-raw-mpv-options', '')
+/** Force software decoding: decode video on the CPU instead of the graphics card. Off by default;
+ *  hardware decoding is what keeps a Deck and a phone cool. It rides with the render options (see
+ *  `applyRenderOpts`), because that set is replayed whenever an mpv core is created. */
+export const forceSoftwareDecoding = persisted<boolean>('force-software-decoding', false)
 export type AudioProcessing = 'off' | 'dialogue' | 'night' | 'boost'
 export const audioProcessing = persisted<AudioProcessing>('player-audio-processing', 'off')
 /** Encoded home-theatre audio transport. PCM is deliberately the safe default: enabling an
@@ -548,6 +552,12 @@ export const autoDownloadDelayMinutes = persisted<number>('auto-download-delay-m
 export const airingNotifications = persisted<boolean>('airing-notifications', false)
 export const airingNotificationLeadMinutes = persisted<number>('airing-notification-lead-minutes', 0)
 export const scheduledAiringNotificationIds = persisted<number[]>('scheduled-airing-notification-ids', [])
+/** By default the alerts cover titles played in izumi only. Each tracker list is opted into on its
+ *  own, so turning on alerts changes nothing until the viewer asks for a list. */
+export const airingNotificationWatchingList = persisted<boolean>('airing-notification-watching-list', false)
+export const airingNotificationPlanningList = persisted<boolean>('airing-notification-planning-list', false)
+/** AniList media ids the viewer muted, so one noisy title can be silenced without losing the rest. */
+export const airingNotificationMuted = persisted<Record<number, boolean>>('airing-notification-muted', {})
 
 export type ThemePreset = 'izumi' | 'midnight' | 'sakura' | 'ocean' | 'light' | 'system' | 'custom'
 export type MotionPreference = 'system' | 'reduce' | 'full'
