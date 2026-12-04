@@ -49,8 +49,8 @@ A plugin entry pins its `plugin.json`, which pins its code:
 }
 ```
 
-`url` is https and `bytes` at most 64 KB. izumi runs plugin APIs 1 and 2; an entry for a newer one
-stays listed, and its page says it needs a newer izumi.
+`url` is https and `bytes` at most 64 KB. izumi runs plugin APIs 1, 2 and 3; an entry for a newer
+one stays listed, and its page says it needs a newer izumi.
 
 **Settings → Sources and store → Plugins (beta)** lists them like the Themes page lists themes:
 Installed first, then one section per store, with chips and search. A card opens the plugin's page
@@ -64,6 +64,43 @@ when the new version asks for different permissions.
 
 **Add plugin** still takes an https `plugin.json` link, or (for authors) `plugin.json` and its main
 file from disk. The Store page lists plugins too and sends **View** to the plugin's page.
+
+## Plugin API 3: the player card
+
+API 3 adds one thing: a card izumi draws over the opening or the ending that plays, for a plugin that
+knows what the song is. The plugin sends text. izumi draws the card, decides when it shows, and is
+the only one that opens a page from it.
+
+```json
+"permissions": {
+  "scopes": ["network", "player.events", "player.card"],
+  "network": { "domains": ["music.example.com"], "reason": "Looks the song up, and opens the search you pick." }
+},
+"settings": [
+  { "id": "platform", "type": "select", "label": "Search on", "default": "example", "options": [{ "value": "example", "label": "Example Music" }] }
+],
+"card": { "setting": "platform", "search": { "example": "https://music.example.com/search?q={q}" } }
+```
+
+- **`player.card`** is the permission the card needs.
+- **`card.setting`** names a `select` setting: the platform a click searches on, as the viewer
+  picked it in the plugin's settings.
+- **`card.search`** maps each of that setting's values to an https page with `{q}` once. Every
+  page's host must be one of the plugin's fixed, approved `network.domains`, so a card can only ever
+  open a page the viewer already approved. izumi builds the page from the template; the plugin never
+  hands over an address when the viewer clicks.
+- **`izumi.ui.setCard(...)`** sends the text: one object or a list, each `{ segment: "op" | "ed",
+  title, subtitle?, query? }`, the title up to 120 characters and the rest up to 200. `null` clears
+  them. Nothing else is taken: no images and no markup. A click searches `query`, or else the title
+  and the subtitle.
+- **`izumi.player.status()`** gains `segments`: `[{ kind: "op" | "ed", start, end }]`, the windows
+  of the episode that plays, so the plugin learns when each begins without polling for it.
+
+The card shows while the playhead is in that opening or ending **and the controls are up**. It never
+shows while an auto-skip takes the segment, over a menu or a plugin panel, on the small player or a
+floating one. It leaves when the segment ends, the controls go, the plugin clears it or playback
+stops. An episode with no skip window gets no card, and one card shows at a time: the first enabled
+plugin with one for that part.
 
 ## The marketplace
 

@@ -97,7 +97,7 @@ export const WORKER_PRELUDE = `self.onmessage = async (event) => {
       return { status: r.status, ok: r.status >= 200 && r.status < 300, headers: r.headers, text: async () => r.body, json: async () => JSON.parse(r.body) }
     },
     player: Object.freeze({ status: () => call('player.status'), subtitles: () => call('player.subtitles'), seek: (seconds) => call('player.seek', seconds) }),
-    ui: Object.freeze({ setPanel: (state) => call('ui.setPanel', state), setAccount: (state) => call('ui.setAccount', state), notice: (text) => call('ui.notice', text) }),
+    ui: Object.freeze({ setPanel: (state) => call('ui.setPanel', state), setAccount: (state) => call('ui.setAccount', state), notice: (text) => call('ui.notice', text), setCard: (state) => call('ui.setCard', state) }),
     log: (...parts) => call('log', 'info', parts.map(String).join(' ')),
     on: (name, handler) => { handlers[name] = handler },
   })

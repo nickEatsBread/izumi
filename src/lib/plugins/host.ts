@@ -5,12 +5,14 @@ import { nowPlaying, nowPlayingUrl, playerNotice } from '$lib/player/session'
 import { playerTracks } from '$lib/player/native'
 import { cleanText, parseSubtitle, subtitleText, type SubtitleCue, type SyncableTrack } from '$lib/player/subtitle-sync'
 import { checkPluginUrl } from './network'
+import { cleanCards, type PluginCardState } from './card'
 import type { PluginScope } from './manifest'
 import {
   installedPlugins, loadPluginCode, pluginSettingValues, pluginStorage, pluginsEnabled, readSecrets, setPluginSecret, writePluginStorage,
   type InstalledPlugin,
 } from './registry'
 import { createSandbox, runConformance } from './sandbox'
+import { skipWindows } from '$lib/player/skip-windows'
 
 /** A plugin's player panel, drawn by izumi in Navigator's Ask style: a conversation of turns, each a
  *  question and the steps that answered it, with result cards under them. Images are never URLs from
@@ -28,6 +30,8 @@ export interface AccountState { text?: string; buttons: { id: string; label: str
 export const pluginRuns = writable<PluginRun[]>([])
 export const pluginPanels = writable<Record<string, PanelState>>({})
 export const pluginAccounts = writable<Record<string, AccountState>>({})
+/** Each plugin's cards for the opening and the ending of the episode that plays (`ui.setCard`). */
+export const pluginCards = writable<Record<string, PluginCardState>>({})
 /** The plugin whose player panel is open. */
 export const openPluginPanel = writable<string | null>(null)
 export const pluginLogs = writable<Record<string, string[]>>({})
@@ -231,7 +235,7 @@ async function handleCall(entry: Live, method: string, args: unknown[]): Promise
       const np = get(nowPlaying)
       if (!get(nowPlayingUrl)) return { open: false }
       const [position, duration, paused] = await Promise.all(['time-pos', 'duration', 'pause'].map(playerProperty))
-      return { open: true, title: np.animeTitle || np.title, episode: np.episode, anilistId: np.id, position: Number(position) || 0, duration: Number(duration) || 0, paused: paused === 'yes' }
+      return { open: true, title: np.animeTitle || np.title, episode: np.episode, anilistId: np.id, position: Number(position) || 0, duration: Number(duration) || 0, paused: paused === 'yes', segments: get(skipWindows) }
     }
     case 'player.subtitles':
       need(plugin, 'player.subtitles')
@@ -251,6 +255,15 @@ async function handleCall(entry: Live, method: string, args: unknown[]): Promise
     case 'ui.notice':
       playerNotice.set(String(args[0] ?? '').slice(0, 200))
       return null
+    case 'ui.setCard': {
+      need(plugin, 'player.card')
+      const cards = cleanCards(args[0])
+      pluginCards.update((all) => {
+        if (!cards) { const { [id]: _, ...rest } = all; return rest }
+        return { ...all, [id]: cards }
+      })
+      return null
+    }
     case 'log':
       pluginLog(id, String(args[0]), String(args[1] ?? ''))
       return null
@@ -277,6 +290,7 @@ function stop(id: string, error?: string) {
   else pluginRuns.update((runs) => runs.filter((run) => run.id !== id))
   pluginPanels.update(({ [id]: _, ...rest }) => rest)
   pluginAccounts.update(({ [id]: _, ...rest }) => rest)
+  pluginCards.update(({ [id]: _, ...rest }) => rest)
   if (get(openPluginPanel) === id && !error) openPluginPanel.set(null)
 }
 

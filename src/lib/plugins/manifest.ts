@@ -1,13 +1,16 @@
-/** Plugin package format, API 2 (docs/navigator-player-and-ai-jump.md, "Plugin runtime"). A plugin is
+/** Plugin package format, API 3 (docs/navigator-player-and-ai-jump.md, "Plugin runtime"). A plugin is
  *  `plugin.json` plus one `main.js` module whose SHA-256 the manifest pins. API 2 added the `signin`
- *  permission, plugin secrets, the settings account block and setting links; API 1 plugins still run. */
+ *  permission, plugin secrets, the settings account block and setting links; API 1 plugins still run.
+ *  API 3 added the player card: the `player.card` permission, `ui.setCard`, and the opening and ending
+ *  windows in `player.status`. This file imports nothing: the plugin marketplace's validator copies
+ *  it on its own. */
 
-export const PLUGIN_API = 2
+export const PLUGIN_API = 3
 export const MAX_MANIFEST_BYTES = 64 * 1024
 export const MAX_MAIN_BYTES = 2 * 1024 * 1024
 
 /** Scopes a plugin can ask for. Everything else (its own panel, settings, storage, timers) needs none. */
-export const PLUGIN_SCOPES = ['network', 'signin', 'player.events', 'player.control', 'player.subtitles', 'player.panel'] as const
+export const PLUGIN_SCOPES = ['network', 'signin', 'player.events', 'player.control', 'player.subtitles', 'player.panel', 'player.card'] as const
 export type PluginScope = (typeof PLUGIN_SCOPES)[number]
 
 export const SCOPE_TEXT: Record<PluginScope, string> = {
@@ -17,6 +20,7 @@ export const SCOPE_TEXT: Record<PluginScope, string> = {
   'player.control': 'Seek the player',
   'player.subtitles': 'Read the text of the subtitle track you have on',
   'player.panel': 'Show a panel in the player',
+  'player.card': 'Show a card over the video while an opening or ending plays',
 }
 
 export type PluginSettingType = 'text' | 'secret' | 'toggle' | 'select' | 'number' | 'url'
@@ -30,6 +34,15 @@ export interface PluginSetting {
   options?: { value: string; label: string }[]
   /** Pages izumi opens in the browser, such as where to get an API key. https only. */
   links?: { label: string; url: string }[]
+}
+
+/** A card's link, one per value of the setting that picks the platform. `{q}` is the search text. */
+export interface PluginCard {
+  /** A `select` setting: the platform a click searches on, as the viewer chose it. */
+  setting: string
+  /** Search templates, keyed by that setting's option values. Each must be an https page on one of
+   *  the fixed domains the viewer approved, so a card can only ever open those. */
+  search: Record<string, string>
 }
 
 export interface PluginManifest {
@@ -47,6 +60,14 @@ export interface PluginManifest {
   settings: PluginSetting[]
   /** The player panel's button and prompt. Needs `player.panel`. */
   panel?: { label: string; placeholder: string }
+  /** The card izumi draws over an opening or ending. Needs `player.card`. */
+  card?: PluginCard
+}
+
+/** Whether a host is the domain itself or, for `*.example.com`, one level or more under it. */
+export function domainMatches(hostname: string, domain: string): boolean {
+  if (domain.startsWith('*.')) return hostname.endsWith(domain.slice(1)) && hostname.length > domain.length - 1
+  return hostname === domain
 }
 
 const ID = /^[a-z0-9]+(?:[.-][a-z0-9]+)+$/
@@ -152,7 +173,35 @@ export function parseManifest(value: unknown): PluginManifest {
     const panel = record(raw.panel, 'panel')
     manifest.panel = { label: text(panel.label, 'panel.label', 40), placeholder: text(panel.placeholder, 'panel.placeholder', 120) }
   }
+  if (raw.card !== undefined) {
+    if (!scopes.includes('player.card')) throw new Error('A player card needs the "player.card" permission.')
+    const card = record(raw.card, 'card')
+    const setting = text(card.setting, 'card.setting', 40)
+    if (settings.find((s) => s.id === setting)?.type !== 'select') throw new Error('card.setting must name a "select" setting: where a click searches.')
+    const entries = Object.entries(record(card.search, 'card.search'))
+    if (!entries.length || entries.length > 20) throw new Error('A player card needs between 1 and 20 search templates.')
+    const search: Record<string, string> = {}
+    for (const [value, raw] of entries) {
+      const template = text(raw, `card search "${value}"`, 300)
+      // The browser only opens the fixed addresses the viewer approved, as with sign-in.
+      const page = cardSearchUrl(template, 'q', manifest.permissions.network?.domains ?? [])
+      if (page instanceof Error) throw new Error(`Plugin card search "${value}": ${page.message}.`)
+      search[value] = template
+    }
+    manifest.card = { setting, search }
+  }
   return manifest
+}
+
+/** Where a card's search template points once `{q}` has a value in it. Read when the manifest is, and
+ *  again when the viewer clicks, where network.ts adds its own checks. */
+export function cardSearchUrl(template: string, query: string, domains: readonly string[]): URL | Error {
+  if (!template.startsWith('https://') || template.split('{q}').length !== 2) return new Error('blocked: not an https page with {q} once')
+  let url: URL
+  try { url = new URL(template.replace('{q}', encodeURIComponent(query))) } catch { return new Error('blocked: not a page address') }
+  if (url.username || url.password) return new Error('blocked: the address carries credentials')
+  const hostname = url.hostname.toLowerCase()
+  return domains.some((domain) => domainMatches(hostname, domain)) ? url : new Error('blocked: the host is not among the approved domains')
 }
 
 export async function sha256Hex(data: string | ArrayBuffer): Promise<string> {

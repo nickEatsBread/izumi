@@ -427,6 +427,7 @@ State values:
 | `data-variant` | `watch.comments` | `inline`, `sheet` |
 | `data-control` | `player.control`, and `button` in the player | `back`, `restart` (API 6 `player.buttons`), `previous`, `rewind`, `play`, `forward`, `next`, `volume`, `options`, `comments`, `tracks`, `audio` and `subtitles` (API 7 `player.trackButtons: "text"`, in place of `tracks`), `subtitle-previous`, `subtitle-replay`, `subtitle-next`, `cast`, `bookmark`, `screenshot`, `pip`, `fullscreen` |
 | `data-kind` | `player.skip` | `op`, `ed`, `recap`, `preview` |
+| `data-kind` | `player.card` | `op` or `ed`: which one plays while the card is up |
 | `data-scrubbing` | `player.seekbar.knob` (desktop) | present while the seek bar is dragged, when the knob follows the pointer instead of the playhead; the Android knob never carries it |
 | `data-variant` | `player.time` | `default` (the "pos / dur" readout in the button row), `elapsed`, `remaining`, `total` |
 | `data-episode` | `player.episode`, `player.summary` | the episode number |
@@ -809,6 +810,7 @@ State values:
 | `player.volume` | part | The volume slider beside the mute button (desktop). |  |
 | `player.time` | part | A time readout: `default` ("pos / dur" in the desktop button row, or at the start of the Android timeline row), `elapsed`, `remaining` or `total`. | `data-variant` |
 | `player.skip` | part | The Skip button over the video while an opening, ending, recap or preview plays (`data-kind` `op`, `ed`, `recap`, `preview`). | `data-kind` |
+| `player.card` | part | A plugin's card over the video while an opening or ending plays and the controls are up (`data-kind` `op` or `ed`): the song, and a search on the platform the viewer picked. A `button` when a click has somewhere to go, a `div` otherwise. Added after API 9, so a stylesheet must not depend on it. | `data-kind` |
 | `player.summary` | part | The "You're watching" summary over a paused video (`player.paused: "summary"`): it shows after five seconds paused with no input and any input hides it. `data-episode`, `data-season` and `data-season-episode` (the number within the season, when the season is known) carry the numbers for wording such as `content: "Ep. " attr(data-episode)`. | `data-episode`, `data-season`, `data-season-episode` |
 | `player.summary.kicker` | part | The "You're watching" line. |  |
 | `player.summary.title` | part | The series title in the paused summary. |  |
