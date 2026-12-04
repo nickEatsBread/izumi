@@ -29,7 +29,8 @@
   {#snippet face()}
     <span class="disc grid size-10 shrink-0 place-items-center rounded-full bg-white/10 text-white" aria-hidden="true"><Disc3 size={26} /></span>
     <span class="min-w-0">
-      <span class="block truncate text-sm font-semibold text-white">{card.text.title}</span>
+      <!-- The name runs to two lines: song titles are long, and the card is narrow. -->
+      <span class="line-clamp-2 text-sm font-semibold text-white">{card.text.title}</span>
       {#if card.text.subtitle}<span class="block truncate text-xs text-white/70">{card.text.subtitle}</span>{/if}
       {#if hint}<span class="mt-0.5 block truncate text-[11px] text-white/50">{hint}</span>{/if}
     </span>
