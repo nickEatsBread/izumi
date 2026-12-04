@@ -138,7 +138,7 @@ const sorted = (values: readonly string[]) => [...values].sort()
 const EVERY_BUILD = ['seriesRatingPrompt', 'preferredQuality', 'continueSourcePreference', 'adaptiveSourceMode', 'seadexAnnotations']
 /** Settings the in-app player reads: desktop mpv and the Android full build's embedded player. */
 const IN_APP = [
-  'videoQualityPreset', 'qualityNotice', 'rawMpvOptions', 'qualityFailedKeys', 'audioProcessing',
+  'videoQualityPreset', 'qualityNotice', 'rawMpvOptions', 'qualityFailedKeys', 'forceSoftwareDecoding', 'audioProcessing',
   'p2pStatusVisibility', 'autoplayNext', 'keepAwakeWhilePlaying', 'bingePreload',
   'autoSkip', 'skipPreviews', 'skipFiller', 'scrubThumbnails', 'gifIncludeSubtitles', 'seekDuration',
   'audioOutputMode', 'audioPassthroughAc3', 'audioPassthroughEac3', 'audioPassthroughTruehd',
@@ -160,7 +160,7 @@ describe('Playback settings per build (spec §5.1)', () => {
       'skipFiller', 'seekDuration', 'scrubThumbnails', 'keepAwakeWhilePlaying', 'systemMediaControls',
       'discordRichPresence', 'hideSidebarWhilePlaying', 'trailerOpenMode', 'videoFit', 'p2pStatusVisibility', 'gifIncludeSubtitles', 'gifScale',
       'gifMaxSeconds', 'preferredQuality', 'continueSourcePreference', 'videoQualityPreset', 'qualityNotice',
-      'rawMpvOptions', 'qualityFailedKeys', 'windowsVsr', 'playerCacheMb', 'audioProcessing', 'audioOutputMode',
+      'rawMpvOptions', 'qualityFailedKeys', 'forceSoftwareDecoding', 'windowsVsr', 'playerCacheMb', 'audioProcessing', 'audioOutputMode',
       'audioPassthroughAc3', 'audioPassthroughEac3', 'audioPassthroughTruehd', 'audioPassthroughDts',
       'audioPassthroughDtsHd', 'audioExclusive', 'audioOutputDevice', 'dolbyCapabilities',
       'dolbyVisionOutputMode', 'enableExternalPlayer', 'externalPlayerPath', 'playerProgressAnimations',
@@ -212,7 +212,7 @@ describe('Playback settings per build (spec §5.1)', () => {
       'animate-player-progress-controls', 'ask-for-a-rating-when-a-series-ends', 'auto-play-next-episode',
       'auto-skip-next-episode-previews', 'auto-skip-openings-endings', 'binge-next-episode-preload',
       'discord-rich-presence', 'dolby-digital', 'dolby-digital-plus', 'dolby-truehd', 'dts', 'dts-hd-dts-x',
-      'enable-external-player', 'exclusive-audio-device', 'hide-sidebar-while-playing', 'include-subtitles-in-gifs',
+      'enable-external-player', 'exclusive-audio-device', 'force-software-decoding', 'hide-sidebar-while-playing', 'include-subtitles-in-gifs',
       'keep-screen-awake-while-playing', 'mark-best-releases', 'miniplayer-when-you-leave-the-app',
       'scrub-preview-thumbnails', 'skip-filler-episodes', 'subtitle-line-navigation',
       'system-media-controls', 'title-at-top-of-player-game-mode',

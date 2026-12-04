@@ -2,7 +2,7 @@
   import {
     autoSkip, skipPreviews, skipFiller, autoplayNext, seriesRatingPrompt, bingePreload,
     seekDuration, enableExternalPlayer, externalPlayerPath, scrubThumbnails, playerProgressAnimations,
-    playerTitleTop, playerCacheMb, CACHE_UNCAPPED, keepAwakeWhilePlaying, videoQualityPreset, rawMpvOptions,
+    playerTitleTop, playerCacheMb, CACHE_UNCAPPED, keepAwakeWhilePlaying, videoQualityPreset, rawMpvOptions, forceSoftwareDecoding,
     gifIncludeSubtitles, gifScale, gifMaxSeconds, androidAutoPip, audioProcessing, windowsVsr,
     systemMediaControls, discordRichPresence, subtitleLineNavigation, hideSidebarWhilePlaying, trailerOpenMode,
     PLAYER_CONTROLS, playerHiddenControls, type PlayerControlId, videoFit, VIDEO_FITS,
@@ -382,6 +382,9 @@
             </SettingsRow>
           </SetupElsewhere>
         {/if}
+        <SettingsRow settingKey="force-software-decoding" title="Force software decoding" description="Decode video on the CPU. Fixes green or broken frames from hardware decoding." learnMore="Use it when a video shows green blocks, smeared colours or flashing that should not be there. It uses more processor power, so a weak device may drop frames. It takes effect when you next open a video." onActivate={() => ($forceSoftwareDecoding = !$forceSoftwareDecoding)} pressed={$forceSoftwareDecoding}>
+          {#snippet control()}<SettingsSwitch value={$forceSoftwareDecoding} onToggle={() => ($forceSoftwareDecoding = !$forceSoftwareDecoding)} label="Force software decoding" interactive={false} />{/snippet}
+        </SettingsRow>
       </div>
     {/if}
 

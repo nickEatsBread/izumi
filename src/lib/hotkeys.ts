@@ -1,10 +1,14 @@
 export type HotkeyScope = 'Global' | 'Home' | 'Player'
 export type HotkeyId =
   | 'globalSearch'
+  | 'globalOpenFile'
   | 'homeNextCatalog'
   | 'homePreviousCatalog'
   | 'playerPlayPause'
   | 'playerClose'
+  | 'playerHoldSpeed'
+  | 'playerFrameBack'
+  | 'playerFrameForward'
   | 'playerSeekBack'
   | 'playerSeekForward'
   | 'playerPreviousChapter'
@@ -40,10 +44,12 @@ export type HotkeyDefinition = {
 
 export const HOTKEYS: HotkeyDefinition[] = [
   { id: 'globalSearch', scope: 'Global', group: 'Navigation', label: 'Quick search', description: 'Open the quick-search overlay from anywhere.', defaultBinding: 'ctrl+k' },
+  { id: 'globalOpenFile', scope: 'Global', group: 'Navigation', label: 'Open a file or link', description: 'Play a video from this device, add subtitle or audio files, or stream a magnet link.', defaultBinding: 'ctrl+o' },
   { id: 'homeNextCatalog', scope: 'Home', group: 'Catalog platforms', label: 'Next platform', description: 'Switch to the next enabled catalog platform on Home.', defaultBinding: 'ctrl+Tab' },
   { id: 'homePreviousCatalog', scope: 'Home', group: 'Catalog platforms', label: 'Previous platform', description: 'Switch to the previous enabled catalog platform on Home.', defaultBinding: 'ctrl+shift+Tab' },
   { id: 'playerPlayPause', scope: 'Player', group: 'Playback', label: 'Play / pause', description: 'Toggle playback.', defaultBinding: 'Space' },
   { id: 'playerClose', scope: 'Player', group: 'Playback', label: 'Exit fullscreen', description: 'Leave fullscreen playback.', defaultBinding: 'Escape' },
+  { id: 'playerHoldSpeed', scope: 'Player', group: 'Playback', label: 'Hold for 2× speed', description: 'Play at twice the speed while this key is held, then return to your own speed.', defaultBinding: 'shift' },
   { id: 'playerFullscreen', scope: 'Player', group: 'Playback', label: 'Toggle fullscreen', description: 'Enter or leave fullscreen.', defaultBinding: 'f' },
   { id: 'playerMute', scope: 'Player', group: 'Playback', label: 'Toggle mute', description: 'Mute or restore player audio.', defaultBinding: 'm' },
   { id: 'playerScreenshot', scope: 'Player', group: 'Playback', label: 'Screenshot', description: 'Save the current frame to Pictures/izumi.', defaultBinding: 'p' },
@@ -59,6 +65,8 @@ export const HOTKEYS: HotkeyDefinition[] = [
   { id: 'playerSeekForward', scope: 'Player', group: 'Seeking', label: 'Seek forward', description: 'Seek by the configured player step.', defaultBinding: 'ArrowRight' },
   { id: 'playerPreviousChapter', scope: 'Player', group: 'Seeking', label: 'Previous chapter', description: 'Restart this chapter, or jump back a chapter if it just started.', defaultBinding: 'PageUp' },
   { id: 'playerNextChapter', scope: 'Player', group: 'Seeking', label: 'Next chapter', description: 'Jump to the start of the next chapter.', defaultBinding: 'PageDown' },
+  { id: 'playerFrameBack', scope: 'Player', group: 'Seeking', label: 'Step back one frame', description: 'Pause and go back one frame.', defaultBinding: ',' },
+  { id: 'playerFrameForward', scope: 'Player', group: 'Seeking', label: 'Step forward one frame', description: 'Pause and advance one frame.', defaultBinding: '.' },
   { id: 'playerSkipSegment', scope: 'Player', group: 'Seeking', label: 'Skip opening / ending', description: 'Skip the opening, ending, recap or preview playing now.', defaultBinding: 'Enter' },
   { id: 'playerVolumeUp', scope: 'Player', group: 'Audio', label: 'Volume up', description: 'Raise volume five points.', defaultBinding: 'ArrowUp' },
   { id: 'playerVolumeDown', scope: 'Player', group: 'Audio', label: 'Volume down', description: 'Lower volume five points.', defaultBinding: 'ArrowDown' },
@@ -71,7 +79,12 @@ export const HOTKEYS: HotkeyDefinition[] = [
 
 const definitions = Object.fromEntries(HOTKEYS.map((hotkey) => [hotkey.id, hotkey])) as Record<HotkeyId, HotkeyDefinition>
 
+const MODIFIER_BINDINGS: Record<string, string> = { Shift: 'shift', Control: 'ctrl', Alt: 'alt', Meta: 'meta' }
+
 export function eventToBinding(event: KeyboardEvent) {
+  // A held modifier is a binding of its own: hold-for-2× ships on Shift. It is read from the key,
+  // not the modifier flags, because the keyup of Shift reports shiftKey as false.
+  if (isModifierOnly(event)) return MODIFIER_BINDINGS[event.key]
   const modifiers: string[] = []
   let key = event.key
   const letter = key.length === 1 && /[a-z]/i.test(key)
@@ -90,9 +103,10 @@ export function isModifierOnly(event: KeyboardEvent) {
 
 export function effectiveBinding(id: HotkeyId, overrides: Record<string, string>, macOS = false) {
   if (overrides[id]) return overrides[id]
-  // Command is the conventional application-shortcut modifier on macOS. Keep Ctrl+K as the
-  // Windows/Linux default and continue to honour an explicit user override on every platform.
+  // Command is the conventional application-shortcut modifier on macOS. Keep Ctrl+K and Ctrl+O as
+  // the Windows/Linux defaults and continue to honour an explicit user override on every platform.
   if (macOS && id === 'globalSearch') return 'meta+k'
+  if (macOS && id === 'globalOpenFile') return 'meta+o'
   return definitions[id].defaultBinding
 }
 

@@ -6,6 +6,8 @@ import { parseDeepLink, resolveDeepLinks } from './deep-link-target'
 const tauriConf = JSON.parse(readFileSync(fileURLToPath(new URL('../../src-tauri/tauri.conf.json', import.meta.url)), 'utf8'))
 const nativeMain = readFileSync(fileURLToPath(new URL('../../src-tauri/src/lib.rs', import.meta.url)), 'utf8')
 const clientDeepLinks = readFileSync(fileURLToPath(new URL('./deep-links.ts', import.meta.url)), 'utf8')
+const clientOpenFile = readFileSync(fileURLToPath(new URL('./open-file.ts', import.meta.url)), 'utf8')
+const shellLayout = readFileSync(fileURLToPath(new URL('../routes/app/+layout.svelte', import.meta.url)), 'utf8')
 const defaultCapability = JSON.parse(readFileSync(fileURLToPath(new URL('../../src-tauri/capabilities/default.json', import.meta.url)), 'utf8'))
 
 describe('deep links', () => {
@@ -112,6 +114,20 @@ describe('deep link registration is not user-hostile', () => {
     expect(defaultCapability.permissions).not.toContain('deep-link:allow-register')
     expect(defaultCapability.permissions).not.toContain('deep-link:allow-unregister')
     expect(defaultCapability.permissions).not.toContain('deep-link:allow-is-registered')
+  })
+
+  it('takes the media files the OS hands over, without ever claiming an extension', () => {
+    // The same rule for files as for magnets, and the same reason: a `fileAssociations` entry makes
+    // Tauri's installer write the default handler for that extension (it rewrites the default of
+    // Software\Classes\.ext), which would displace the viewer's own video player.
+    expect(tauriConf.bundle.fileAssociations).toBeUndefined()
+    // So the bridge is passive: it only answers what was explicitly handed to the executable, once
+    // per delivery, and the shell starts listening for the next one.
+    expect(nativeMain).toContain('fn take_pending_open_files()')
+    expect(nativeMain).toContain('"open-files-pending"')
+    expect(clientOpenFile).toContain("'take_pending_open_files'")
+    expect(clientOpenFile).toContain("listen('open-files-pending'")
+    expect(shellLayout).toContain('initOpenFiles()')
   })
 
   it('does not abort startup when the OS refuses handler registration', () => {

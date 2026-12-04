@@ -1344,6 +1344,11 @@
                         <button data-part="player.menu.item" data-focusable onclick={markLoopA} class="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left transition hover:bg-white/10"><span>Set loop A</span>{#if $playerAbLoop.a != null}<Check size={18} class="text-primary" />{/if}</button>
                         <button data-part="player.menu.item" data-focusable onclick={markLoopB} class="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left transition hover:bg-white/10"><span>Set loop B</span>{#if $playerAbLoop.b != null}<Check size={18} class="text-primary" />{/if}</button>
                         {#if $playerAbLoop.a != null}<button data-part="player.menu.item" data-focusable onclick={clearLoop} class="flex w-full items-center rounded-lg px-3 py-2.5 text-left transition hover:bg-white/10">Clear loop</button>{/if}
+                        {#if !$nowPlayingStream.drm}
+                          <!-- Frame stepping pauses the video; each press then moves one frame. -->
+                          <button data-part="player.menu.item" data-focusable onclick={() => cmd('frame-back-step')} class="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left transition hover:bg-white/10"><span>Step back one frame</span><span class="text-xs text-white/50">{hint('playerFrameBack')}</span></button>
+                          <button data-part="player.menu.item" data-focusable onclick={() => cmd('frame-step')} class="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left transition hover:bg-white/10"><span>Step forward one frame</span><span class="text-xs text-white/50">{hint('playerFrameForward')}</span></button>
+                        {/if}
                         <button data-part="player.menu.item" data-focusable disabled={captureBusy} onclick={toggleGifRecording} class="flex w-full items-center rounded-lg px-3 py-2.5 text-left transition hover:bg-white/10 disabled:opacity-40">{$gifRecordingStart == null ? 'Record GIF' : 'Stop GIF'}</button>
                         {#if !$nowPlayingStream.drm}
                           <button data-part="player.menu.item" data-focusable disabled={captureBusy} onclick={saveRecentClip} class="flex w-full items-center rounded-lg px-3 py-2.5 text-left transition hover:bg-white/10 disabled:opacity-40">Save last 30s</button>

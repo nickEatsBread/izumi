@@ -30,6 +30,8 @@ const ROWS: Record<string, string> = {
   'show-rating-on-the-series-page': 'ratings',
   'hide-spoilers': 'ratings',
   'episode-airing-notifications': 'notifications',
+  'episode-airing-notifications-watching': 'notifications',
+  'episode-airing-notifications-planning': 'notifications',
   'save-watch-history-on-this-device': 'history',
   'incognito-mode': 'history',
   'import-export-history': 'history',

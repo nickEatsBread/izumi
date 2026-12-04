@@ -30,12 +30,13 @@ const POLICY: Record<Exclude<StorageKeyClass, 'unlisted'>, readonly string[]> = 
   transient: [
     'trakt-browser-auth-v1', 'companion-client-restore-v1',
     'companion-client-claim-v1', 'izumi-unlocked-profile-v1', 'izumi-reset-requested',
+    'airing-notification-schedule', 'plugin-updates-announced-v1',
   ],
   device: [
     'izumi-active-profile-v1', 'watch-party-device-id-v1', 'nuvio-client-id-v1',
     'cloudflare-sync-config-v1', 'cloudflare-sync-setup-secret-v1', 'sync-provider-v1', 'sync-device-name',
     'paired-tizen-companions-v1', 'paired-tizen-progress-applied-v1', 'companion-discovery-saves-v1',
-    'izumi-pin-throttle-v1',
+    'izumi-pin-throttle-v1', 'plugin-auto-update-v1',
   ],
   fields: ['downloads', 'torrent-proxy-url'],
   reviewed: [

@@ -35,7 +35,13 @@
   // Not split off: loading it on the first B press held the dialog back about 0.2 s on the Deck.
   import ExitPrompt from '$lib/components/shell/ExitPrompt.svelte'
   import NavPending from '$lib/components/shell/NavPending.svelte'
+  // Always mounted, but only a window drop listener and a message; it opens nothing on its own.
+  import OpenFileDropZone from '$lib/components/shell/OpenFileDropZone.svelte'
+  import { initOpenFiles, openFileDialogOpen, torrentPicker } from '$lib/open-file'
   const loadGlobalSearch = () => import('$lib/components/search/GlobalSearch.svelte')
+  const loadOpenFileDialog = () => import('$lib/components/shell/OpenFileDialog.svelte')
+  // The chooser for a torrent's files: mounted the first time one is opened, like the dialog.
+  const loadTorrentPicker = () => import('$lib/components/shell/TorrentFilePicker.svelte')
   const loadTrailerDialog = () => import('$lib/components/cards/TrailerDialog.svelte')
   const loadTrailerPlayer = () => import('$lib/components/cards/TrailerPlayer.svelte')
   // NOT lazy: its onMount registers the `deck-keyboard-warning` listener that ANSWERS the native
@@ -116,6 +122,8 @@
   let { children } = $props()
   const companionCatalogClient = getContextClient()
   let globalSearchMounted = $state(false)
+  let openFileDialogMounted = $state(false)
+  let torrentPickerMounted = $state(false)
   let trailerDialogMounted = $state(false)
   let trailerPlayerMounted = $state(false)
   const androidWatchTarget = $derived.by(() => {
@@ -131,6 +139,8 @@
   })
   $effect(() => {
     if ($globalSearchOpen) globalSearchMounted = true
+    if ($openFileDialogOpen) openFileDialogMounted = true
+    if ($torrentPicker) torrentPickerMounted = true
     if ($trailerPopup?.mode === 'popup') trailerDialogMounted = true
     if ($trailerPopup?.mode === 'player') trailerPlayerMounted = true
   })
@@ -178,6 +188,15 @@
         ? previousCatalogScreen($catalogScreen, $catalogProviders, $customScreens)
         : nextCatalogScreen($catalogScreen, $catalogProviders, $customScreens))
       void goto('/app/home')
+      return
+    }
+    // Open a file or link: the same gates as quick search, a moment earlier in the chain so the
+    // two never open together.
+    if (!$globalSearchOpen && !$playing && !document.querySelector('[data-nav-trap]')
+        && !isTypingTarget(event.target)
+        && findHotkey(event, $hotkeyBindings, 'Global', $isMacOS) === 'globalOpenFile') {
+      event.preventDefault()
+      openFileDialogOpen.set(true)
       return
     }
     if (!$globalSearchOpen && !$playing && !document.querySelector('[data-nav-trap]')
@@ -277,6 +296,9 @@
     const stopVpnToasts = initTorrentVpnToasts()
     let stopDeepLinks: () => void = () => {}
     initDeepLinks().then((stop) => { stopDeepLinks = stop }).catch(() => {})
+    // Media files the OS handed izumi ("Open with", a second launch) open as they arrive.
+    let stopOpenFiles: () => void = () => {}
+    initOpenFiles().then((stop) => { stopOpenFiles = stop }).catch(() => {})
     // A pack the Deck installer was asked to set up opens its review screen once.
     void invoke<string | null>('pack_take_pending').then((url) => { if (url) void goto(`/app/pack?url=${encodeURIComponent(url)}`) }).catch(() => {})
     // Background services. None of them is needed for the first paint, and statically importing
@@ -350,6 +372,9 @@
       // Cross-platform update check: a delayed launch check + a 6h interval, always on (there's no
       // opt-out — a stale client is a support problem). Gated to packaged builds so dev never nags.
       if (!import.meta.env.DEV) serviceStops.push(startUpdateChecks())
+      // Installed plugins: the same delayed check and 6h interval, against their stores. It loads
+      // here, only where it runs, so the plugin registry stays out of the boot chunk.
+      if (!import.meta.env.DEV) serviceStops.push(await (await import('$lib/plugins/updates')).startPluginUpdateChecks())
       // Torn down while the imports were in flight: stop what just started.
       if (servicesStopped) for (const stop of serviceStops.splice(0)) stop()
     }, 800)
@@ -403,7 +428,7 @@
     return () => {
       servicesStopped = true
       for (const stop of serviceStops.splice(0)) stop()
-      stopDeveloperLogging(); stopExtensionUpdates?.(); stopVpnToasts(); stopDeepLinks()
+      stopDeveloperLogging(); stopExtensionUpdates?.(); stopVpnToasts(); stopDeepLinks(); stopOpenFiles()
     }
   })
 
@@ -746,7 +771,10 @@
 {#if $debridCaching}<Lazy load={loadDebridCaching} />{/if}
 <ExitPrompt />
 <NavPending />
+<OpenFileDropZone />
 {#if globalSearchMounted}<Lazy load={loadGlobalSearch} />{/if}
+{#if openFileDialogMounted}<Lazy load={loadOpenFileDialog} />{/if}
+{#if torrentPickerMounted}<Lazy load={loadTorrentPicker} />{/if}
 {#if trailerDialogMounted}<Lazy load={loadTrailerDialog} />{/if}
 {#if trailerPlayerMounted}<Lazy load={loadTrailerPlayer} />{/if}
 <OnScreenKeyboard />

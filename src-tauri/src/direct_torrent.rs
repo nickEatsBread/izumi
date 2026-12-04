@@ -27,7 +27,8 @@ use tokio::{
 };
 
 use crate::direct_torrent_select::{
-    select_file_by_index, select_file_for_title, select_subtitles, subtitle_language, TorrentFile,
+    is_video, select_file_by_index, select_file_for_title, select_subtitles, subtitle_language,
+    TorrentFile,
 };
 
 const METADATA_TIMEOUT: Duration = Duration::from_secs(60);
@@ -998,6 +999,146 @@ async fn finish_metadata_flight(
     }
 }
 
+/// How a metadata lookup ended. Whatever `Found` returns is cached: it came from a cache, or the
+/// lookup that found it wrote it to both.
+enum MetadataLookup {
+    Found(CachedTorrentMetadata),
+    /// Nothing a viewer could act on: the lookup was cancelled, or ran while the VPN guard was down.
+    GivenUp,
+    /// The engine did not start.
+    EngineFailed(String),
+    /// The engine started, but the torrent's metadata did not arrive in time or was unusable.
+    LookupFailed(String),
+}
+
+enum LookupStep {
+    Engine(String),
+    Lookup(String),
+}
+
+const METADATA_NOT_FOUND: &str =
+    "Timed out while looking for torrent metadata. Try a source with more seeders.";
+
+/// Resolve a torrent's metadata without starting playback: from the in-memory cache, the disk
+/// cache, a lookup already in flight, or a fresh list-only exchange that then fills both caches. A
+/// lookup started here is registered, so a playback or prefetch for the same info hash joins it.
+async fn lookup_metadata(
+    state: &DirectTorrentState,
+    app: &AppHandle,
+    info_hash_key: &str,
+    source: &str,
+    socks_proxy_url: Option<String>,
+    bind_interface: Option<String>,
+    timeout_ms: Option<u64>,
+) -> MetadataLookup {
+    if let Some(cached) = state
+        .metadata_cache
+        .lock()
+        .await
+        .get(info_hash_key)
+        .cloned()
+    {
+        return MetadataLookup::Found(cached);
+    }
+    let disk_cache_path = match metadata_cache_path(app, info_hash_key) {
+        Ok(path) => path,
+        Err(error) => return MetadataLookup::EngineFailed(error),
+    };
+    if let Some(torrent_bytes) = read_disk_metadata(&disk_cache_path).await {
+        return MetadataLookup::Found(CachedTorrentMetadata {
+            torrent_bytes,
+            seen_peers: Vec::new(),
+        });
+    }
+    let (flight, owns_flight) = begin_metadata_flight(state, info_hash_key).await;
+    if !owns_flight {
+        return match flight.wait().await {
+            Some(metadata) => MetadataLookup::Found(metadata),
+            None => MetadataLookup::LookupFailed(METADATA_NOT_FOUND.into()),
+        };
+    }
+    let mut cancel = flight.cancel.subscribe();
+    let result: Result<Option<CachedTorrentMetadata>, LookupStep> = tokio::select! {
+      _ = async {
+        if !*cancel.borrow() {
+            let _ = cancel.changed().await;
+        }
+      } => Ok(None),
+      result = async {
+        // A lookup must never be the thing that surfaces a VPN/kill-switch error — that belongs
+        // to a real playback attempt the user can see fail.
+        if app
+            .state::<crate::net_interfaces::VpnGuard>()
+            .ensure_up()
+            .is_err()
+        {
+            return Ok(None);
+        }
+        let engine = state
+            .get(app, socks_proxy_url, bind_interface)
+            .await
+            .map_err(LookupStep::Engine)?;
+        let allowance = timeout_ms
+            .map(Duration::from_millis)
+            .unwrap_or(STARTUP_STREAM_PRIORITY_TIMEOUT)
+            .clamp(MIN_STARTUP_TIMEOUT, METADATA_TIMEOUT);
+        let listing = match list_torrent_metadata(
+            &engine.session,
+            AddTorrent::from_url(source),
+            allowance,
+        )
+        .await
+        {
+            Ok(AddTorrentResponse::ListOnly(listing)) => listing,
+            Ok(_) => {
+                return Err(LookupStep::Lookup(
+                    "The torrent engine returned an invalid metadata response.".to_string(),
+                ))
+            }
+            Err(error) => return Err(LookupStep::Lookup(error)),
+        };
+        if listing.info_hash.as_string() != info_hash_key {
+            return Err(LookupStep::Lookup(
+                "The torrent's metadata did not match its info hash.".to_string(),
+            ));
+        }
+        let torrent_bytes = listing.torrent_bytes.to_vec();
+        let metadata = CachedTorrentMetadata {
+            torrent_bytes: torrent_bytes.clone(),
+            seen_peers: listing.seen_peers.clone(),
+        };
+        let mut cache = state.metadata_cache.lock().await;
+        if cache.len() >= METADATA_CACHE_ENTRIES {
+            if let Some(oldest) = cache.keys().next().cloned() {
+                cache.remove(&oldest);
+            }
+        }
+        cache.insert(info_hash_key.to_string(), metadata.clone());
+        drop(cache);
+        tauri::async_runtime::spawn(write_disk_metadata(disk_cache_path, torrent_bytes, 0));
+        Ok(Some(metadata))
+      } => result,
+    };
+    match result {
+        Ok(Some(metadata)) => {
+            finish_metadata_flight(state, info_hash_key, &flight, Some(metadata.clone())).await;
+            MetadataLookup::Found(metadata)
+        }
+        Ok(None) => {
+            finish_metadata_flight(state, info_hash_key, &flight, None).await;
+            MetadataLookup::GivenUp
+        }
+        Err(LookupStep::Engine(error)) => {
+            finish_metadata_flight(state, info_hash_key, &flight, None).await;
+            MetadataLookup::EngineFailed(error)
+        }
+        Err(LookupStep::Lookup(error)) => {
+            finish_metadata_flight(state, info_hash_key, &flight, None).await;
+            MetadataLookup::LookupFailed(error)
+        }
+    }
+}
+
 /// Warm the metadata cache for a magnet the picker is about to auto-commit. The DHT/tracker
 /// metadata exchange is the dominant variable in click-to-first-frame for direct P2P (routinely
 /// 2-15 s), and the auto-pick countdown is pure dead time in front of it — this runs the same
@@ -1024,85 +1165,182 @@ pub async fn torrent_metadata_prefetch(
     else {
         return Ok(false);
     };
-
-    if state
-        .metadata_cache
-        .lock()
-        .await
-        .contains_key(&info_hash_key)
+    match lookup_metadata(
+        &state,
+        &app,
+        &info_hash_key,
+        &source,
+        socks_proxy_url,
+        bind_interface,
+        timeout_ms,
+    )
+    .await
     {
-        return Ok(true);
+        MetadataLookup::Found(_) => Ok(true),
+        // A failed lookup is what the caller's real start falls back from. Only an engine that
+        // will not start at all is worth saying here.
+        MetadataLookup::GivenUp | MetadataLookup::LookupFailed(_) => Ok(false),
+        MetadataLookup::EngineFailed(error) => Err(error),
     }
-    let disk_cache_path = metadata_cache_path(&app, &info_hash_key)?;
-    if read_disk_metadata(&disk_cache_path).await.is_some() {
-        return Ok(true);
+}
+
+/// A .torrent file is the largest izumi reads. The metadata caches hold no more either.
+const MAX_TORRENT_FILE_BYTES: u64 = MAX_CACHED_TORRENT_BYTES;
+const TORRENT_FILE_UNREADABLE: &str =
+    "That .torrent file could not be read. BitTorrent v2-only torrents are not supported.";
+
+/// One file in a torrent, as the viewer chooses among them before anything streams.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TorrentListFile {
+    pub index: usize,
+    pub name: String,
+    pub length: u64,
+    /// Whether playback can select it, which is by extension (see direct_torrent_select).
+    pub video: bool,
+}
+
+/// What izumi takes from .torrent bytes: the v1 info hash, the name, whether it is private, and
+/// the files. Nothing here touches the network.
+#[derive(Debug)]
+struct TorrentInfo {
+    info_hash: String,
+    name: Option<String>,
+    private: bool,
+    files: Vec<TorrentListFile>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TorrentFileList {
+    pub info_hash: String,
+    pub name: Option<String>,
+    /// A private torrent is never announced anywhere beyond its own tracker list.
+    pub private: bool,
+    pub files: Vec<TorrentListFile>,
+    pub total_size: u64,
+}
+
+impl TorrentInfo {
+    fn into_list(self) -> TorrentFileList {
+        let total_size = self
+            .files
+            .iter()
+            .fold(0u64, |total, file| total.saturating_add(file.length));
+        TorrentFileList {
+            info_hash: self.info_hash,
+            name: self.name,
+            private: self.private,
+            files: self.files,
+            total_size,
+        }
     }
-    let (flight, owns_flight) = begin_metadata_flight(&state, &info_hash_key).await;
-    if !owns_flight {
-        return Ok(flight.wait().await.is_some());
-    }
-    let mut cancel = flight.cancel.subscribe();
-    let result: Result<Option<CachedTorrentMetadata>, String> = tokio::select! {
-      _ = async {
-        if !*cancel.borrow() {
-            let _ = cancel.changed().await;
-        }
-      } => Ok(None),
-      result = async {
-        // A prefetch must never be the thing that surfaces a VPN/kill-switch error — that belongs
-        // to a real playback attempt the user can see fail.
-        if app
-            .state::<crate::net_interfaces::VpnGuard>()
-            .ensure_up()
-            .is_err()
-        {
-            return Ok(None);
-        }
-        let engine = state.get(&app, socks_proxy_url, bind_interface).await?;
-        let allowance = timeout_ms
-            .map(Duration::from_millis)
-            .unwrap_or(STARTUP_STREAM_PRIORITY_TIMEOUT)
-            .clamp(MIN_STARTUP_TIMEOUT, METADATA_TIMEOUT);
-        let listing =
-            match list_torrent_metadata(&engine.session, AddTorrent::from_url(&source), allowance)
-                .await
-            {
-                Ok(AddTorrentResponse::ListOnly(listing)) => listing,
-                _ => return Ok(None),
-            };
-        if listing.info_hash.as_string() != info_hash_key {
-            return Ok(None);
-        }
-        let torrent_bytes = listing.torrent_bytes.to_vec();
-        let metadata = CachedTorrentMetadata {
-            torrent_bytes: torrent_bytes.clone(),
-            seen_peers: listing.seen_peers.clone(),
-        };
-        let mut cache = state.metadata_cache.lock().await;
-        if cache.len() >= METADATA_CACHE_ENTRIES {
-            if let Some(oldest) = cache.keys().next().cloned() {
-                cache.remove(&oldest);
+}
+
+/// Read the metadata in .torrent bytes. Only BitTorrent v1 (and hybrid) files parse: the engine
+/// streams by their SHA-1 info hash.
+fn torrent_info(torrent_bytes: &[u8]) -> Result<TorrentInfo, String> {
+    let parsed = librqbit::torrent_from_bytes(torrent_bytes)
+        .map_err(|_| TORRENT_FILE_UNREADABLE.to_string())?;
+    let info_hash = parsed.info_hash.as_string();
+    // The same check the engine makes before it adds a torrent. Its reason is worth passing on:
+    // a file that parses but fails here is malformed in a way the viewer may be able to fix.
+    let info = parsed
+        .info
+        .data
+        .validate()
+        .map_err(|error| format!("That .torrent file is not one izumi can stream: {error:#}"))?;
+    let files = info
+        .iter_file_details()
+        .enumerate()
+        .map(|(index, details)| {
+            let name = details.filename.to_string();
+            TorrentListFile {
+                index,
+                video: is_video(&name),
+                length: details.len,
+                name,
             }
-        }
-        cache.insert(
-            info_hash_key.clone(),
-            metadata.clone(),
-        );
-        drop(cache);
-        tauri::async_runtime::spawn(write_disk_metadata(disk_cache_path, torrent_bytes, 0));
-        Ok(Some(metadata))
-      } => result,
-    };
-    match result {
-        Ok(metadata) => {
-            finish_metadata_flight(&state, &info_hash_key, &flight, metadata.clone()).await;
-            Ok(metadata.is_some())
-        }
-        Err(error) => {
-            finish_metadata_flight(&state, &info_hash_key, &flight, None).await;
-            Err(error)
-        }
+        })
+        .collect();
+    Ok(TorrentInfo {
+        info_hash,
+        name: info.name().map(|name| name.into_owned()),
+        private: info.info().private,
+        files,
+    })
+}
+
+/// A .torrent file the viewer brought in: its metadata, and the bytes playback streams from.
+#[derive(Debug)]
+struct TorrentFileSource {
+    info: TorrentInfo,
+    torrent_bytes: Vec<u8>,
+}
+
+fn read_torrent_file(path: &str) -> Result<TorrentFileSource, String> {
+    let unreadable = || "The torrent file could not be read.".to_string();
+    if !path.to_ascii_lowercase().ends_with(".torrent") {
+        return Err("That is not a .torrent file.".into());
     }
+    let metadata = std::fs::metadata(path).map_err(|_| unreadable())?;
+    if !metadata.is_file() {
+        return Err(unreadable());
+    }
+    if metadata.len() == 0 || metadata.len() > MAX_TORRENT_FILE_BYTES {
+        return Err("The torrent file is empty or too large.".into());
+    }
+    let torrent_bytes = std::fs::read(path).map_err(|_| unreadable())?;
+    let info = torrent_info(&torrent_bytes)?;
+    Ok(TorrentFileSource {
+        info,
+        torrent_bytes,
+    })
+}
+
+/// The files in a torrent before anything is streamed, so the viewer can choose one. A .torrent
+/// file is read off disk; a magnet's metadata is looked up and cached for the playback that
+/// follows, so listing it costs the lookup only once.
+#[tauri::command]
+pub async fn torrent_list_files(
+    app: AppHandle,
+    state: tauri::State<'_, DirectTorrentState>,
+    magnet: Option<String>,
+    torrent_file: Option<String>,
+    socks_proxy_url: Option<String>,
+    bind_interface: Option<String>,
+    timeout_ms: Option<u64>,
+) -> Result<TorrentFileList, String> {
+    if let Some(path) = torrent_file {
+        return Ok(read_torrent_file(&path)?.info.into_list());
+    }
+    let Some(magnet) = magnet else {
+        return Err("Nothing to list: give a magnet link or a .torrent file.".into());
+    };
+    let socks_proxy_url = normalized_socks_proxy(socks_proxy_url)?;
+    let Some((info_hash_key, source)) =
+        metadata_prefetch_source(&magnet, None, socks_proxy_url.is_some())?
+    else {
+        return Err("That is not a magnet link izumi can stream.".into());
+    };
+    let metadata = match lookup_metadata(
+        &state,
+        &app,
+        &info_hash_key,
+        &source,
+        socks_proxy_url,
+        bind_interface,
+        timeout_ms,
+    )
+    .await
+    {
+        MetadataLookup::Found(metadata) => metadata,
+        MetadataLookup::GivenUp => return Err(METADATA_NOT_FOUND.into()),
+        MetadataLookup::EngineFailed(error) | MetadataLookup::LookupFailed(error) => {
+            return Err(error)
+        }
+    };
+    Ok(torrent_info(&metadata.torrent_bytes)?.into_list())
 }
 
 #[tauri::command]
@@ -1110,6 +1348,7 @@ pub async fn torrent_playback_url(
     app: AppHandle,
     state: tauri::State<'_, DirectTorrentState>,
     magnet: String,
+    torrent_file: Option<String>,
     preferred_file_index: Option<usize>,
     preferred_filename: Option<String>,
     series_title: Option<String>,
@@ -1124,6 +1363,25 @@ pub async fn torrent_playback_url(
     startup_id: u64,
 ) -> Result<DirectTorrentPlayback, String> {
     let total_started = Instant::now();
+    // A .torrent file carries its own metadata, so playback streams from those bytes instead of a
+    // lookup: it goes on like a cache hit. `magnet` gives way to the link for its info hash.
+    let (magnet, file_metadata, file_is_private) = match torrent_file {
+        Some(path) => {
+            let TorrentFileSource {
+                info,
+                torrent_bytes,
+            } = read_torrent_file(&path)?;
+            (
+                format!("magnet:?xt=urn:btih:{}", info.info_hash),
+                Some(CachedTorrentMetadata {
+                    torrent_bytes,
+                    seen_peers: Vec::new(),
+                }),
+                info.private,
+            )
+        }
+        None => (magnet, None, false),
+    };
     let magnet = magnet.trim();
     if !magnet.to_ascii_lowercase().starts_with("magnet:?") {
         return Err("Direct playback needs a valid magnet link.".into());
@@ -1137,7 +1395,13 @@ pub async fn torrent_playback_url(
     state.active_startup_id.store(startup_id, Ordering::Release);
     let startup_timeout = configured_startup_timeout(startup_timeout_ms);
     let socks_proxy_url = normalized_socks_proxy(socks_proxy_url)?;
-    let magnet = add_public_trackers(magnet)?;
+    // Public trackers would be told a private torrent's info hash. Its own announce list, which
+    // the metadata carries, is all it gets.
+    let magnet = if file_is_private {
+        magnet.to_string()
+    } else {
+        add_public_trackers(magnet)?
+    };
     let magnet = proxy_safe_magnet(&magnet, socks_proxy_url.is_some())?;
     let parsed_magnet =
         Magnet::parse(&magnet).map_err(|e| format!("Could not parse the magnet link: {e:#}"))?;
@@ -1184,25 +1448,29 @@ pub async fn torrent_playback_url(
         .cloned();
     let disk_cache_path = metadata_cache_path(&app, &info_hash_key)?;
     let memory_cached = memory_metadata.is_some();
-    let disk_metadata = if !memory_cached {
+    let disk_metadata = if !memory_cached && file_metadata.is_none() {
         read_disk_metadata(&disk_cache_path).await
     } else {
         None
     };
     let disk_cached = disk_metadata.is_some();
-    let mut cached_metadata = memory_metadata.or_else(|| {
-        disk_metadata.map(|torrent_bytes| CachedTorrentMetadata {
-            torrent_bytes,
-            seen_peers: Vec::new(),
-        })
-    });
     let mut metadata_cache = if memory_cached {
         "memory"
     } else if disk_cached {
         "disk"
+    } else if file_metadata.is_some() {
+        "file"
     } else {
         "miss"
     };
+    let mut cached_metadata = memory_metadata
+        .or_else(|| {
+            disk_metadata.map(|torrent_bytes| CachedTorrentMetadata {
+                torrent_bytes,
+                seen_peers: Vec::new(),
+            })
+        })
+        .or(file_metadata);
     if cached_metadata.is_none() {
         if let Some(flight) = matching_metadata_flight(&state, &info_hash_key).await {
             let allowance = remaining_startup_time(startup_budget_started, startup_timeout);
@@ -2423,5 +2691,109 @@ mod tests {
         let magnet = format!("magnet:?xt=urn:btih:abc&tr={encoded}");
         let enriched = add_public_trackers(&magnet).unwrap();
         assert_eq!(enriched.matches(&encoded).count(), 1);
+    }
+
+    /// A one-file torrent: `test.mkv`, 1 KiB, announced once.
+    const SINGLE_FILE_TORRENT: &[u8] = b"d8:announce35:http://tracker.example.com/announce4:infod6:lengthi1024e4:name8:test.mkv12:piece lengthi262144e6:pieces20:AAAAAAAAAAAAAAAAAAAAee";
+    const SINGLE_FILE_INFO_HASH: &str = "4c8186474cbb689c22f84cca80d294f19ccbe9e8";
+
+    /// A private three-file pack: two videos, one with a Japanese name, and a subtitle.
+    fn pack_torrent() -> Vec<u8> {
+        let mut bytes: Vec<u8> =
+            b"d4:infod5:filesld6:lengthi100e4:pathl13:Episode 1.mkveed6:lengthi200e4:pathl16:"
+                .to_vec();
+        bytes.extend_from_slice("君の名は.mkv".as_bytes());
+        bytes.extend_from_slice(
+            b"eed6:lengthi3e4:pathl5:a.srteee4:name9:My Pack 112:piece lengthi262144e6:pieces20:AAAAAAAAAAAAAAAAAAAA7:privatei1eee",
+        );
+        bytes
+    }
+
+    #[test]
+    fn torrent_file_metadata_reads_its_hash_name_and_files() {
+        let info = super::torrent_info(SINGLE_FILE_TORRENT).unwrap();
+        assert_eq!(info.info_hash, SINGLE_FILE_INFO_HASH);
+        assert_eq!(info.name.as_deref(), Some("test.mkv"));
+        assert!(!info.private);
+        assert_eq!(
+            info.files,
+            vec![super::TorrentListFile {
+                index: 0,
+                name: "test.mkv".into(),
+                length: 1024,
+                video: true,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_pack_lists_every_file_marks_what_can_play_and_keeps_its_names() {
+        let list = super::torrent_info(&pack_torrent()).unwrap().into_list();
+        assert_eq!(list.info_hash, "c70bfa9ba03b80f01ec21222334495a022ed33bc");
+        assert_eq!(list.name.as_deref(), Some("My Pack 1"));
+        assert!(list.private);
+        assert_eq!(list.total_size, 303);
+        let listed = list
+            .files
+            .iter()
+            .map(|file| (file.index, file.name.as_str(), file.length, file.video))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            listed,
+            vec![
+                (0, "Episode 1.mkv", 100, true),
+                (1, "君の名は.mkv", 200, true),
+                (2, "a.srt", 3, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn unreadable_and_v2_only_torrent_bytes_say_so() {
+        for bytes in [
+            &b"not bencode"[..],
+            b"d4:infod6:lengthi1e4:name4:a.mkv12:piece lengthi16384e12:piece layersdee",
+        ] {
+            assert_eq!(
+                super::torrent_info(bytes).unwrap_err(),
+                super::TORRENT_FILE_UNREADABLE
+            );
+        }
+    }
+
+    #[test]
+    fn a_torrent_file_is_read_whole_and_its_magnet_names_its_info_hash() {
+        let dir = std::env::temp_dir().join(format!("izumi-torrent-file-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pack = dir.join("pack.torrent");
+        std::fs::write(&pack, pack_torrent()).unwrap();
+        let source = super::read_torrent_file(pack.to_str().unwrap()).unwrap();
+        assert_eq!(source.torrent_bytes, pack_torrent());
+        assert!(source.info.private);
+
+        // Either letter case of the extension, as the OS may hand it over.
+        let single = dir.join("VIDEO.TORRENT");
+        std::fs::write(&single, SINGLE_FILE_TORRENT).unwrap();
+        let source = super::read_torrent_file(single.to_str().unwrap()).unwrap();
+        // Playback builds its magnet from this hash, and the engine reads the same hash back.
+        let magnet = format!("magnet:?xt=urn:btih:{}", source.info.info_hash);
+        let parsed = librqbit::Magnet::parse(&magnet).unwrap();
+        assert_eq!(parsed.as_id20().unwrap().as_string(), SINGLE_FILE_INFO_HASH);
+
+        assert_eq!(
+            super::read_torrent_file(dir.join("missing.torrent").to_str().unwrap()).unwrap_err(),
+            "The torrent file could not be read."
+        );
+        std::fs::write(dir.join("empty.torrent"), b"").unwrap();
+        assert_eq!(
+            super::read_torrent_file(dir.join("empty.torrent").to_str().unwrap()).unwrap_err(),
+            "The torrent file is empty or too large."
+        );
+        std::fs::write(dir.join("video.mkv"), b"x").unwrap();
+        assert_eq!(
+            super::read_torrent_file(dir.join("video.mkv").to_str().unwrap()).unwrap_err(),
+            "That is not a .torrent file."
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
