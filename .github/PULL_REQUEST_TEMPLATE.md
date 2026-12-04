@@ -1,15 +1,6 @@
-## What
+<!-- What does this change, and why? A couple of sentences is plenty. Link the issue if there is one (Fixes #123). -->
 
-Briefly, what does this change?
 
-## Why
+**Tested on:** <!-- Windows / macOS / Linux / Steam Deck / Android, and what you tried -->
 
-The motivation / issue it addresses (link issues with `#123`).
-
-## Checklist
-
-- [ ] `npm run check` passes (svelte-check)
-- [ ] `npm test` passes
-- [ ] `cargo check` passes (if Rust changed)
-- [ ] Tested the affected flow manually (note the OS)
-- [ ] No secrets, debrid keys, or personal info in the diff
+<!-- Changed something you can see? Add a screenshot or a short clip. Check it shows no keys, tokens or account details. -->
