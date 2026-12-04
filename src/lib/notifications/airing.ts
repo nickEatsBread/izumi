@@ -74,17 +74,20 @@ export function airingOwner(): string {
   return `${trackerHandle()}|${get(malUser)}`
 }
 
+/** A saved title as the plan takes it. A Planning-only title notifies for its premiere alone. */
+export type PlanEntry = AiringCacheEntry & { premiereOnly?: boolean }
+
 export interface PlanExtra {
   /** Fresh air times by AniList id: the titles on the tracker lists the viewer opted into. */
-  entries?: Record<number, AiringCacheEntry>
+  entries?: Record<number, PlanEntry>
   muted?: Record<number, boolean>
   dropped?: number[]
 }
 
 /** Notifications to schedule in the next 60 days. A title from local history uses the schedule
  *  captured when it was played, unless a tracker read has fresher times; a title on a tracker list
- *  that was never played here contributes its fresh times alone. Muted titles and ones on a
- *  tracker's Dropped list are left out. */
+ *  that was never played here contributes its fresh times alone, and only its first episode when it
+ *  is on the Planning list alone. Muted titles and ones on a tracker's Dropped list are left out. */
 export function notificationPlan(
   history: Record<number, HistoryEntry>,
   now = Date.now(),
@@ -116,18 +119,21 @@ export function notificationPlan(
   }
   for (const [key, fresh] of Object.entries(extra.entries ?? {})) {
     const id = Number(key)
-    if (!played.has(id)) add(id, fresh.title, fresh.nodes)
+    // The Planning setting promises "starts airing": a show already mid-season must not alert weekly.
+    if (!played.has(id)) add(id, fresh.title, fresh.premiereOnly ? fresh.nodes.filter((node) => node.episode === 1) : fresh.nodes)
   }
   return plan.sort((a, b) => a.at - b.at)
 }
 
 /** The saved titles the two list switches ask for, by id. Nothing while both are off (the default),
- *  or while the lists belong to another tracker account than the active one. */
-export function selectedAiringEntries(cache: AiringCache, watching: boolean, planning: boolean, owner: string): Record<number, AiringCacheEntry> {
-  const out: Record<number, AiringCacheEntry> = {}
+ *  or while the lists belong to another tracker account than the active one. A title the Planning
+ *  switch alone brings in is marked `premiereOnly`. */
+export function selectedAiringEntries(cache: AiringCache, watching: boolean, planning: boolean, owner: string): Record<number, PlanEntry> {
+  const out: Record<number, PlanEntry> = {}
   if ((!watching && !planning) || cache.owner !== owner) return out
-  for (const id of [...(watching ? cache.watching : []), ...(planning ? cache.planning : [])]) {
-    if (out[id] === undefined && cache.entries[id]) out[id] = cache.entries[id]
+  const full = new Set(watching ? cache.watching : [])
+  for (const id of [...full, ...(planning ? cache.planning : [])]) {
+    if (out[id] === undefined && cache.entries[id]) out[id] = full.has(id) ? cache.entries[id] : { ...cache.entries[id], premiereOnly: true }
   }
   return out
 }

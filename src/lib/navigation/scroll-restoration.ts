@@ -1,3 +1,5 @@
+import type { NavigationType } from '$app/navigation'
+
 const PREFIX = 'izumi-scroll:'
 const RESTORE_CANCEL_EVENTS = ['pointerdown', 'touchstart', 'wheel', 'keydown'] as const
 // A page that draws its rows after the navigation has landed (a virtualised grid measures its
@@ -15,11 +17,12 @@ function roomBelow(): number {
   return typeof document === 'undefined' ? -1 : document.documentElement.scrollHeight - window.innerHeight
 }
 
-export function rememberScroll(url: URL) {
+export function rememberScroll(url: URL, type?: NavigationType) {
   // A page that rewrites its own address (a search's query, a listing's filters) does so without the
   // router, whose URL for it keeps the query it arrived with. Back returns to the address bar's, so
-  // that is the query the position is kept under.
-  const search = typeof location !== 'undefined' && location.pathname === url.pathname ? location.search : url.search
+  // that is the query the position is kept under. On a Back or Forward the address bar already shows
+  // where it is going, so only the router's URL still names the page being left.
+  const search = type !== 'popstate' && typeof location !== 'undefined' && location.pathname === url.pathname ? location.search : url.search
   try { sessionStorage.setItem(`${PREFIX}${url.pathname}${search}`, String(window.scrollY)) } catch { /* unavailable */ }
 }
 

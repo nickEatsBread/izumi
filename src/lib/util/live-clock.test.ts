@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { playing } from '$lib/player/session'
+import { androidMiniPlayer, androidMpvActive } from '$lib/player/android-mpv'
 import { liveInterval } from './live-clock'
 
 // No DOM here: just enough of `document` for the helper's visibility listener.
@@ -19,6 +20,8 @@ beforeEach(() => {
 
 afterEach(() => {
   playing.set(false)
+  androidMpvActive.set(false)
+  androidMiniPlayer.set(false)
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -42,6 +45,23 @@ describe('liveInterval', () => {
     stop()
     vi.advanceTimersByTime(5000)
     expect(tick).toHaveBeenCalledTimes(5)
+  })
+
+  it('keeps ticking under a docked mini-player, and waits while it is expanded over the shell', () => {
+    const tick = vi.fn()
+    liveInterval(tick, 1000)
+    androidMpvActive.set(true)
+    vi.advanceTimersByTime(3000)
+    expect(tick).not.toHaveBeenCalled()
+
+    androidMiniPlayer.set(true)
+    expect(tick).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(2000)
+    expect(tick).toHaveBeenCalledTimes(3)
+
+    androidMiniPlayer.set(false)
+    vi.advanceTimersByTime(2000)
+    expect(tick).toHaveBeenCalledTimes(3)
   })
 
   it('waits out a hidden window, then catches up as it is shown again', () => {

@@ -28,8 +28,8 @@ describe('app layout Back contract', () => {
     expect(closeAll).toBeGreaterThan(0)
     expect(body.indexOf('navEpoch.update(')).toBeGreaterThan(0)
     expect(body.indexOf('navInFlight.set(true)')).toBeGreaterThan(0)
-    expect(closeAll).toBeLessThan(body.indexOf('rememberScroll(from.url)'))
-    expect(body.indexOf('rememberScroll(from.url)')).toBeLessThan(body.indexOf("invoke('close_player')"))
+    expect(closeAll).toBeLessThan(body.indexOf('rememberScroll(from.url, navigation.type)'))
+    expect(body.indexOf('rememberScroll(from.url, navigation.type)')).toBeLessThan(body.indexOf("invoke('close_player')"))
   })
 
   it('clears the in-flight flag once a navigation lands', () => {
@@ -49,7 +49,7 @@ describe('Settings Back and route focus memory in the app layout (commit 10)', (
 
   it('remembers what held focus on the page being left, after the popstate cancel and the scroll save', () => {
     const statements = hookStatements('beforeNavigate((navigation) => {')
-    const scroll = statements.indexOf('if (from?.url) rememberScroll(from.url)')
+    const scroll = statements.indexOf('if (from?.url) rememberScroll(from.url, navigation.type)')
     expect(scroll).toBeGreaterThan(0)
     expect(statements[scroll + 1]).toBe('if (from?.url) rememberRouteFocus(routeFocusKey(from.url))')
     expect(statements[scroll + 2]).toBe('routeFocusRestore?.abort()')

@@ -1,13 +1,13 @@
 import { get } from 'svelte/store'
 import { playing } from '$lib/player/session'
-import { androidMpvActive } from '$lib/player/android-mpv'
+import { androidMiniPlayer, androidMpvActive } from '$lib/player/android-mpv'
 
 /** True while nothing on screen can be reading a clock: the window is hidden, or a video covers the
  *  shell. The page under a player stays mounted (only hidden), so its timers would otherwise keep
- *  spending main-thread time on DOM nobody sees. */
+ *  spending main-thread time on DOM nobody sees. A docked mini-player leaves the shell in view. */
 const stalled = (): boolean =>
   (typeof document !== 'undefined' && document.visibilityState !== 'visible')
-  || get(playing) || get(androidMpvActive)
+  || get(playing) || (get(androidMpvActive) && !get(androidMiniPlayer))
 
 /** `setInterval` for work that only matters on screen (a countdown, the airing clock). It skips its
  *  ticks while `stalled()` and runs `tick` as soon as that ends, so a clock is never a whole pause
@@ -26,7 +26,7 @@ export function liveInterval(tick: () => void, ms: number): () => void {
     if (resumed) tick()
   }
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', check)
-  const unsubscribers = [playing.subscribe(check), androidMpvActive.subscribe(check)]
+  const unsubscribers = [playing.subscribe(check), androidMpvActive.subscribe(check), androidMiniPlayer.subscribe(check)]
   return () => {
     clearInterval(timer)
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', check)

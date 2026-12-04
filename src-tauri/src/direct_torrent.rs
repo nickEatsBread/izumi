@@ -2702,7 +2702,7 @@ mod tests {
         let mut bytes: Vec<u8> =
             b"d4:infod5:filesld6:lengthi100e4:pathl13:Episode 1.mkveed6:lengthi200e4:pathl16:"
                 .to_vec();
-        bytes.extend_from_slice("君の名は.mkv".as_bytes());
+        bytes.extend_from_slice("例の番組.mkv".as_bytes());
         bytes.extend_from_slice(
             b"eed6:lengthi3e4:pathl5:a.srteee4:name9:My Pack 112:piece lengthi262144e6:pieces20:AAAAAAAAAAAAAAAAAAAA7:privatei1eee",
         );
@@ -2729,7 +2729,7 @@ mod tests {
     #[test]
     fn a_pack_lists_every_file_marks_what_can_play_and_keeps_its_names() {
         let list = super::torrent_info(&pack_torrent()).unwrap().into_list();
-        assert_eq!(list.info_hash, "c70bfa9ba03b80f01ec21222334495a022ed33bc");
+        assert_eq!(list.info_hash, "e615fcda1da67e18d30dba123c93bb2254259fbc");
         assert_eq!(list.name.as_deref(), Some("My Pack 1"));
         assert!(list.private);
         assert_eq!(list.total_size, 303);
@@ -2742,7 +2742,7 @@ mod tests {
             listed,
             vec![
                 (0, "Episode 1.mkv", 100, true),
-                (1, "君の名は.mkv", 200, true),
+                (1, "例の番組.mkv", 200, true),
                 (2, "a.srt", 3, false),
             ]
         );

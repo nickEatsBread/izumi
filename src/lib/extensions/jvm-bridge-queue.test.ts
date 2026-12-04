@@ -50,10 +50,27 @@ describe('JVM bridge queue', () => {
     queue.add(h.call('detail'))
     queue.add(h.call('page three'), 'page')
 
-    // Both slots hold pages, so the detail page waits for the first of them, and no longer.
+    // Both slots hold pages, so the detail page waits for them, and page three waits for it.
     expect(h.started).toEqual(['page one', 'page two'])
     await h.release('page one')
+    expect(h.started).toEqual(['page one', 'page two'])
+    await h.release('page two')
     expect(h.started).toEqual(['page one', 'page two', 'detail'])
+    await h.release('detail')
+    expect(h.started).toEqual(['page one', 'page two', 'detail', 'page three'])
+  })
+
+  it('never runs a page beside a title opened, so a stuck page cannot take the title down with it', async () => {
+    const h = harness()
+    const queue = createJvmBridgeQueue()
+    queue.add(h.call('detail'))
+    queue.add(h.call('page one'), 'page')
+
+    expect(h.started).toEqual(['detail'])
+    await h.release('detail')
+    expect(h.started).toEqual(['detail', 'page one'])
+    queue.add(h.call('videos'))
+    expect(h.started).toEqual(['detail', 'page one'])
   })
 
   it('runs a page ahead of a Home row that was queued before it', async () => {
@@ -61,14 +78,17 @@ describe('JVM bridge queue', () => {
     const queue = createJvmBridgeQueue()
     queue.add(h.call('page one'), 'page')
     queue.add(h.call('page two'), 'page')
-    // Both slots are taken, so these wait; a slot opens for only one of them.
+    // Both slots are taken, so these wait.
     queue.add(h.call('home row'), 'background')
     queue.add(h.call('page three'), 'page')
     expect(h.started).toEqual(['page one', 'page two'])
 
     await h.release('page one')
     expect(h.started).toEqual(['page one', 'page two', 'page three'])
+    // The row runs alone, once no page is left in the bridge.
     await h.release('page two')
+    expect(h.started).toEqual(['page one', 'page two', 'page three'])
+    await h.release('page three')
     expect(h.started).toEqual(['page one', 'page two', 'page three', 'home row'])
   })
 

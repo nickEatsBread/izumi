@@ -882,14 +882,15 @@ function invokeJvmNow<T>(method: string, args: Record<string, unknown>, signal?:
       signal?.removeEventListener('abort', abort)
       action()
     }
-    // Keep the global bridge lane occupied until native cancellation finishes. Otherwise the next
-    // queued call can reach the same JVM before a wedged request has been torn down, recreating the
-    // apparent Home freeze as stale Java network work accumulates behind fresh requests.
+    // Keep this call's place in the bridge queue until native cancellation finishes. Otherwise the
+    // next queued call can reach the same JVM before a wedged request has been torn down, recreating
+    // the apparent Home freeze as stale Java network work accumulates behind fresh requests.
     // `force` decides whether the desktop host survives the cancel. An abort is routine — a search
     // superseded while typing, a detail page unmounting, a Home row past its own budget — and only
     // needs the request abandoned; tearing the whole process down for it made the NEXT Play pay a
     // full cold start inside its own 20s cap. A timeout is the one case where the request may be
-    // wedged inside an extension's HTTP stack, so that path still kills and restarts the host.
+    // wedged inside an extension's HTTP stack, so that path still kills and restarts the host, failing
+    // whatever else is in the bridge: only a listing's pages ever share it (jvm-bridge-queue.ts).
     const cancel = (force: boolean) => invoke<void>('jvm_extension_cancel', { requestId, force }).catch(() => undefined)
     const abort = () => finish(() => {
       void cancel(false).then(() => reject(new DOMException('Aborted', 'AbortError')))

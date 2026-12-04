@@ -90,9 +90,10 @@ export function planDrop(files: DroppedFiles): DropPlan {
  *  so `#` and `?` in a file name are not read as a fragment or a query. */
 export function toFileUrl(path: string): string {
   const windows = /^([a-zA-Z]):[\\/]/.exec(path)
-  const drive = windows ? `${windows[1].toUpperCase()}:` : ''
+  // A network share keeps both slashes (file:////server/share/…): mpv reads a URL host as a relative path.
+  const root = windows ? `/${windows[1].toUpperCase()}:/` : path.startsWith('\\\\') ? '//' : '/'
   const segments = (windows ? path.slice(3) : path).split(/[\\/]/).filter(Boolean).map(encodeURIComponent)
-  return `file://${drive ? `/${drive}/` : '/'}${segments.join('/')}`
+  return `file://${root}${segments.join('/')}`
 }
 
 const MAGNET = /^magnet:\?xt=urn:btih:([a-z2-7]{32}|[a-f0-9]{40})(?:[&#]|$)/i

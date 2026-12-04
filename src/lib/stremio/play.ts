@@ -4223,17 +4223,19 @@ const noticeState = (s: PlayState) => {
 
 /** Play a raw debrid URL that has no AniList Media (the Cloud library). Embeds mpv,
  *  sets nowPlaying with null ids so no progress-tracking / next-episode fires, and
- *  honors the external-player setting exactly like playStream. */
-export async function playRawUrl(url: string, label: string, onState: (s: PlayState) => void = noticeState) {
-  if (!url) return onState({ status: 'error', message: 'That file has no playable link.' })
+ *  honors the external-player setting exactly like playStream. False when nothing played; onState
+ *  has already said why. */
+export async function playRawUrl(url: string, label: string, onState: (s: PlayState) => void = noticeState): Promise<boolean> {
+  if (!url) { onState({ status: 'error', message: 'That file has no playable link.' }); return false }
   try {
     // External player: hand off and stop (no embed, no tracking).
     if (get(enableExternalPlayer)) {
       const path = get(externalPlayerPath)
-      if (!path) return onState({ status: 'error', message: 'No external player selected — set its path in Settings.' })
+      if (!path) { onState({ status: 'error', message: 'No external player selected — set its path in Settings.' }); return false }
       detach()
       await invoke('spawn_external_player', { path, url })
-      return onState({ status: 'playing' })
+      onState({ status: 'playing' })
+      return true
     }
     // These items carry no Media, so Prev/Next must not act on a stale one — and neither must the
     // previous episode's progress/auto-advance listeners, which `attach()` is never called to
@@ -4255,8 +4257,9 @@ export async function playRawUrl(url: string, label: string, onState: (s: PlaySt
     recordPlaybackIdentity(null)
     playing.set(true)
     onState({ status: 'playing' })
+    return true
   }
-  catch (e) { onState({ status: 'error', message: String(e) }) }
+  catch (e) { onState({ status: 'error', message: String(e) }); return false }
 }
 
 /** A torrent to stream that has no AniList Media: a magnet handed in from outside or dropped on
@@ -4286,7 +4289,11 @@ export async function playRawTorrent(source: RawTorrentSource, label: string, on
     })
     activateDirectTorrentPlayback(playback.playbackId)
     const name = label || playback.filename || 'Torrent'
-    await playRawUrl(playback.url, name, onState)
+    // playRawUrl has already said why it failed; the torrent must not keep downloading behind it.
+    if (!(await playRawUrl(playback.url, name, onState))) {
+      await discardDirectTorrentPlayback(playback.playbackId)
+      return
+    }
     // The raw path stores no release. Mark the stream so the player's P2P status and stop handling
     // apply to it, as they do to a torrent picked for an episode.
     const infoHash = source.infoHash ?? /urn:btih:([a-z2-7]{32}|[a-f0-9]{40})/i.exec(magnet)?.[1]?.toLowerCase() ?? null

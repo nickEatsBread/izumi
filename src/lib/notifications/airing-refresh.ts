@@ -2,7 +2,7 @@ import { gql } from '@urql/core'
 import { get } from 'svelte/store'
 import { anilist } from '$lib/anilist/client'
 import { offlineMode } from '$lib/stores/offline'
-import { airingNotificationPlanningList, airingNotificationWatchingList } from '$lib/settings/ui'
+import { airingNotificationPlanningList, airingNotifications, airingNotificationWatchingList } from '$lib/settings/ui'
 import { airingCache, airingOwner, toAiringEntries, trackerHandle, trackerIds, type AiringCacheEntry } from './airing'
 
 // One slim field set: the plan needs a title and upcoming air times, nothing else. `notYetAired`
@@ -33,11 +33,11 @@ export function airingCacheDue(cache: { fetchedAt: number; owner: string }, owne
 let refreshing: Promise<void> | null = null
 
 /** Read the viewer's tracker lists and the air times of the titles on them into `airingCache`.
- *  Does nothing while both list switches are off, and no more often than AIRING_REFRESH_MS unless
- *  `force`. A read that fails leaves the saved one in place. */
+ *  Does nothing while alerts or both list switches are off, and no more often than AIRING_REFRESH_MS
+ *  unless `force`. A read that fails leaves the saved one in place. */
 export function refreshAiringCache(options: { force?: boolean } = {}): Promise<void> {
   if (refreshing) return refreshing
-  if (get(offlineMode)) return Promise.resolve()
+  if (get(offlineMode) || !get(airingNotifications)) return Promise.resolve()
   const watching = get(airingNotificationWatchingList)
   const planning = get(airingNotificationPlanningList)
   if (!watching && !planning) return Promise.resolve()
@@ -47,11 +47,14 @@ export function refreshAiringCache(options: { force?: boolean } = {}): Promise<v
 }
 
 async function read(watching: boolean, planning: boolean): Promise<void> {
+  // Settled before the slow reads: a profile switched to meanwhile must not get these lists.
+  const owner = airingOwner()
+  const handle = trackerHandle()
   // Heavy modules stay out of the startup graph: this runs a few times a day at most.
   const [{ loadMySets }, { cachedIndex, indexWithin, lookupAnilistByMal }] = await Promise.all([
     import('$lib/anilist/my-shows'), import('$lib/stremio/idmap'),
   ])
-  const sets = await loadMySets(trackerHandle())
+  const sets = await loadMySets(handle)
   // The id map is a multi-megabyte download that izumi warms at boot. Wait briefly for that one
   // rather than start another, and leave MAL-only titles out if it is not there.
   const malOnly = sets.malWatching.size + sets.malPlanning.size + sets.malDropped.size > 0
@@ -60,10 +63,11 @@ async function read(watching: boolean, planning: boolean): Promise<void> {
   const wanted = [...new Set([...ids.watching, ...ids.planning, ...ids.dropped])]
   const now = Date.now()
   const entries = await fetchAiringEntries(wanted, now)
-  // Nothing answered: keep the saved lists rather than replace them with silence.
-  if (!entries) return
+  // Nothing answered: keep the saved lists rather than replace them with silence. Another profile
+  // became active mid-read: drop them, the next refresh reads that profile's own.
+  if (!entries || airingOwner() !== owner) return
   airingCache.set({
-    fetchedAt: now, owner: airingOwner(),
+    fetchedAt: now, owner,
     watching: ids.watching, planning: ids.planning, dropped: ids.dropped, entries,
   })
 }
