@@ -96,6 +96,8 @@ describe('app layout mounting', () => {
     // attachDownloadEvents is the only user, and nothing can start a download before it has run.
     expect(layout).not.toMatch(/^import \{ attachDownloadEvents \} from/m)
     expect(layout).toContain("import('$lib/downloads/store').then(({ attachDownloadEvents }) => attachDownloadEvents())")
+    // A failed chunk load would otherwise skip the download events and the resume without a trace.
+    expect(layout).toContain(".catch((error) => console.warn('[downloads]', error))")
   })
 
   it('opens every window on the prerendered Home page, so its chunks preload from the HTML', () => {

@@ -168,4 +168,19 @@ describe('scroll restoration', () => {
     restoreScroll(new URL('https://izumi.test/app/search?search=go'))
     expect(testWindow.scrollTo).toHaveBeenCalledWith({ top: 900, behavior: 'instant' })
   })
+
+  it('keeps a Back’s position under the page being left, when the address bar already shows the one it returns to', () => {
+    const positions = new Map<string, string>([['izumi-scroll:/app/search?search=go', '1500']])
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => positions.get(key) ?? null,
+      setItem: (key: string, value: string) => positions.set(key, value),
+    })
+    Object.assign(testWindow, { scrollY: 0 })
+    // Back from the bare search page to the search it came from: the browser has already moved.
+    vi.stubGlobal('location', { pathname: '/app/search', search: '?search=go' })
+    rememberScroll(new URL('https://izumi.test/app/search'), 'popstate')
+
+    expect(positions.get('izumi-scroll:/app/search')).toBe('0')
+    expect(positions.get('izumi-scroll:/app/search?search=go')).toBe('1500')
+  })
 })

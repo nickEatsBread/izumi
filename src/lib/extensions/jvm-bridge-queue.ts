@@ -9,7 +9,7 @@
 
 /** Where a call sits in the queue.
  *  `interactive`: a title opened or the playback path. Nothing outranks it, so a listing paging
- *  ahead never holds up the video that was pressed from it.
+ *  ahead holds up the video that was pressed from it by no more than the pages already running.
  *  `page`: a page of the listing the user is scrolling.
  *  `background`: Home rows and lookups nothing on screen waits for. */
 export type JvmCallPriority = 'interactive' | 'page' | 'background'
@@ -27,22 +27,20 @@ export const JVM_PAGE_LANES = 2
 export function createJvmBridgeQueue(lanes = JVM_PAGE_LANES) {
   const queue: { call: JvmQueuedCall; priority: JvmCallPriority }[] = []
   let active = 0
-  // True while the one slot that is not a page's is taken. Two pages, or a page and anything else,
-  // may overlap; two of any other kind never do.
-  let laneTaken = false
+  // True while the calls running are pages. A timeout restarts the desktop runtime and fails every
+  // call in it, so a page shares the bridge only with another page, never with a title or a Home row.
+  let paging = false
 
   function pump(): void {
-    while (queue.length && active < lanes) {
-      const index = queue.findIndex((queued) => queued.priority === 'page' || !laneTaken)
-      // Nothing queued can start: the lane is taken and only lane calls are waiting.
-      if (index === -1) return
-      const next = queue.splice(index, 1)[0]
-      const page = next.priority === 'page'
-      if (!page) laneTaken = true
+    while (queue.length) {
+      const page = queue[0].priority === 'page'
+      // The first call waits for its turn rather than letting a lower one start ahead of it.
+      if (active && !(page && paging && active < lanes)) return
+      const next = queue.shift()!
+      paging = page
       active++
       void next.call.run().finally(() => {
         active--
-        if (!page) laneTaken = false
         queueMicrotask(pump)
       })
     }

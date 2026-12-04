@@ -52,6 +52,23 @@ describe('airing notifications', () => {
     expect(plan.map((item) => [item.mediaId, item.episode, item.at])).toEqual([[8, 1, now + day], [9, 1, now + 2 * day]])
   })
 
+  it('alerts a Planning-only title for its premiere alone, and a Watching one for every episode', () => {
+    const midSeason = (name: string): AiringCacheEntry =>
+      ({ title: name, nodes: [{ episode: 6, airingAt: (now + day) / 1000 }, { episode: 7, airingAt: (now + 8 * day) / 1000 }] })
+    const cache: AiringCache = {
+      fetchedAt: now, owner: '|', watching: [8, 10], planning: [9, 10, 11], dropped: [],
+      entries: { 8: midSeason('Eight'), 9: midSeason('Nine'), 10: midSeason('Ten'), 11: fresh('Eleven', now + day, now + 8 * day) },
+    }
+    const plan = (watching: boolean) =>
+      notificationPlan({}, now, 0, { entries: selectedAiringEntries(cache, watching, true, '|') }).map((item) => [item.mediaId, item.episode])
+    expect(plan(true)).toEqual([[8, 6], [10, 6], [11, 1], [8, 7], [10, 7]])
+    // A title on both lists is Planning-only once the Watching switch is off.
+    expect(plan(false)).toEqual([[11, 1]])
+    // Played here, a Planning title keeps every episode, as before.
+    const played9 = notificationPlan({ 9: played(9, []) }, now, 0, { entries: selectedAiringEntries(cache, false, true, '|') })
+    expect(played9.filter((item) => item.mediaId === 9).map((item) => item.episode)).toEqual([6, 7])
+  })
+
   it("replaces a played title's stale snapshot with the tracker's fresh time", () => {
     const history = { 7: played(7, [{ episode: 3, airingAt: (now + day) / 1000 }]) }
     const plan = notificationPlan(history, now, 0, { entries: { 7: fresh('Seven', now + 2 * day) } })

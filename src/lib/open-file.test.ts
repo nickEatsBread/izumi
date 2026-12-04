@@ -53,6 +53,9 @@ describe('open-file', () => {
     expect(toFileUrl('c:\\Videos\\My #1 Show\\ep 1? (1080p).mkv'))
       .toBe('file:///C:/Videos/My%20%231%20Show/ep%201%3F%20(1080p).mkv')
     expect(toFileUrl('/home/sam/a b.mkv')).toBe('file:///home/sam/a%20b.mkv')
+    expect(toFileUrl('D:/Media/ep 1.mkv')).toBe('file:///D:/Media/ep%201.mkv')
+    // A network share: its server stays in the path, which is how mpv opens it.
+    expect(toFileUrl('\\\\nas\\Media\\My #1 Show\\ep 1.mkv')).toBe('file:////nas/Media/My%20%231%20Show/ep%201.mkv')
   })
 
   it('finds a magnet link in pasted text and nothing else', () => {

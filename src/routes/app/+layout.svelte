@@ -294,9 +294,11 @@
     // Wire download progress/done events + resume interrupted jobs (guarded, once). Nothing starts a
     // download before this module loads, so it is not part of the boot chunk.
     void import('$lib/downloads/store').then(({ attachDownloadEvents }) => attachDownloadEvents())
+      .catch((error) => console.warn('[downloads]', error))
     // Plugins (beta): nothing loads unless the viewer switched them on in Settings. Lazy, so the
     // runtime stays out of the boot chunk.
     void import('$lib/plugins/host').then(({ initPlugins }) => initPlugins())
+      .catch((error) => console.warn('[plugins]', error))
     const stopVpnToasts = initTorrentVpnToasts()
     let stopDeepLinks: () => void = () => {}
     initDeepLinks().then((stop) => { stopDeepLinks = stop }).catch(() => {})
@@ -624,7 +626,7 @@
     // A `#block` link keeps SvelteKit's smooth reveal of its block; every other route change lands at once.
     if (!navigation.to?.url.hash) instantScrollUntil(navigation.complete)
     const { from } = navigation
-    if (from?.url) rememberScroll(from.url)
+    if (from?.url) rememberScroll(from.url, navigation.type)
     // Route focus memory (spec §3.9): what held focus here, for a Back that returns to this page.
     if (from?.url) rememberRouteFocus(routeFocusKey(from.url))
     routeFocusRestore?.abort()
