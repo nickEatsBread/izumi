@@ -395,19 +395,15 @@ html.gamemode:not(.tv-mode) [data-focusable][data-switch]::after {
    controller focus and programmatic scrollIntoView, all of which work on hidden overflow. */
 .gamemode [data-carousel-scroller] { overflow: hidden; }
 .gamemode, .gamemode * { cursor: none !important; user-select: none !important; -webkit-user-select: none !important; -webkit-touch-callout: none; }
-/* Non-Deck browse containment: long search/list pages retain their DOM so browser find, focus and
-   back-navigation stay correct, but Chromium/WebKit can skip style/layout/paint work far outside
-   the viewport. Game mode deliberately opts out below: Deck WebKit's `contain: paint` clips the
-   controller focus ring/cover pop and used to flash black while kinetic-scrolling. */
-.browse-render-row,
-.browse-render-list-item,
-.browse-render-grid-item { content-visibility: auto; }
+/* Non-Deck browse containment: a long row keeps its DOM so browser find, focus and back-navigation
+   stay correct, but Chromium/WebKit can skip style/layout/paint work far outside the viewport.
+   Search and list grids are virtualised instead, and draw no card with this: a contained card
+   stands at its placeholder height for a frame after it is drawn. Game mode deliberately opts out
+   below: Deck WebKit's `contain: paint` clips the controller focus ring/cover pop and used to flash
+   black while kinetic-scrolling. */
+.browse-render-row { content-visibility: auto; }
 .browse-render-row { contain-intrinsic-size: auto 300px; }
-.browse-render-list-item { contain-intrinsic-size: auto 72px; }
-.browse-render-grid-item { contain-intrinsic-size: auto 260px; }
-.gamemode .browse-render-row,
-.gamemode .browse-render-list-item,
-.gamemode .browse-render-grid-item {
+.gamemode .browse-render-row {
   content-visibility: visible;
   contain-intrinsic-size: none;
 }
@@ -525,9 +521,7 @@ html.controller-mode [data-carousel-scroller] { padding-top: max(1.125rem, 18px)
   user-select: none !important;
   -webkit-user-select: none !important;
 }
-.controller-mode .browse-render-row,
-.controller-mode .browse-render-list-item,
-.controller-mode .browse-render-grid-item {
+.controller-mode .browse-render-row {
   content-visibility: visible;
   contain-intrinsic-size: none;
 }
@@ -569,9 +563,7 @@ html.controller-mode [data-carousel-scroller] { padding-top: max(1.125rem, 18px)
 .tv-mode:not([data-theme-nav='top']) main { margin-left: 4rem !important; }
 .tv-mode [data-slot='nav.side'] { width: 4rem !important; }
 .tv-mode [data-slot='nav.side']:focus-within { width: 14rem !important; }
-.tv-mode .browse-render-row,
-.tv-mode .browse-render-list-item,
-.tv-mode .browse-render-grid-item {
+.tv-mode .browse-render-row {
   content-visibility: visible;
   contain-intrinsic-size: none;
 }

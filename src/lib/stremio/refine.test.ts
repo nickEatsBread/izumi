@@ -486,3 +486,49 @@ describe('the native title in the wanted list', () => {
     expect(refineStreams(series, [{ behaviorHints: { filename: '[Group] ガチアクタ #01 [1080p].mkv' } }]).kept).toHaveLength(1)
   })
 })
+
+describe('refineStreams (a not-yet-released film answered by an older film of its franchise)', () => {
+  // "Dune: Part Three" (2026). Sources asked for it also hand back the 1984 film and Part Two.
+  const film = {
+    id: -1, catalog: { provider: 'tmdb', type: 'movie', id: '123' }, type: 'MOVIE', format: 'MOVIE', episodes: 1, duration: 165,
+    title: { romaji: 'Dune: Part Three', english: 'Dune: Part Three' }, startDate: { year: 2026 }, releaseDate: '2026-12-18',
+  }
+
+  it('rejects both older films, the one with no year in its name too', () => {
+    const r = refineStreams(film as never, [
+      // Told by its year.
+      named('Dune.1984.2160p.UHD.BluRay.REMUX.HDR.HEVC.DTS-HD.MA.TrueHD.Atmos7.1-GROUP.mkv'),
+      // Told by nothing but its title being the start of the requested one.
+      named('Dune.2160p.UHD.BluRay.REMUX.mkv'),
+      named('Dune.Part.Two.2024.1080p.WEB-DL.DDP5.1.H.264-GROUP.mkv'),
+    ] as never)
+    expect(r.kept).toHaveLength(0)
+    expect(r.rejected.map((rejection) => rejection.reason)).toEqual(['title-mismatch', 'other-production', 'title-mismatch'])
+  })
+
+  it('keeps the film itself, however its name is written', () => {
+    const r = refineStreams(film as never, [
+      named('Dune.Part.Three.2026.1080p.WEB-DL.DDP5.1.H.264-GROUP.mkv'),
+      named('Dune Part Three 1080p WEB-DL.mkv'),
+      named('Dune.2026.2160p.UHD.BluRay.mkv'),
+      named('Dune Part 3 1080p WEB-DL.mkv'),
+    ] as never)
+    expect(r.kept).toHaveLength(4)
+    expect(r.rejected).toHaveLength(0)
+  })
+
+  it('still tells an older film by its year when the record carries only a release date', () => {
+    const dated = { ...film, startDate: undefined }
+    expect(refineStreams(dated as never, [named('Dune.1984.1080p.BluRay.x264-GROUP.mkv')] as never).kept).toHaveLength(0)
+  })
+
+  it('keeps a series’ own shorthand', () => {
+    const series = {
+      title: { romaji: 'Dr. Stone: Science Future', english: 'Dr. Stone: Science Future' },
+      format: 'TV', episodes: 24, duration: 24, startDate: { year: 2025 },
+    } as never
+    const r = refineStreams(series, [named('[SubsPlease] Dr STONE S04E25 NF WEB-DL 1080p HEVC x265')] as never)
+    expect(r.kept).toHaveLength(1)
+    expect(r.rejected).toHaveLength(0)
+  })
+})

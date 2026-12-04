@@ -33,7 +33,10 @@
   // video's bottom edge and is gone by ~40% of the trip, revealing the route underneath through
   // it rather than vanishing on the first drag frame. Fully docked it is display:none (the Disqus
   // iframe stays mounted); an expand fades it straight back in.
-  const pull = $derived($androidMiniPull)
+  // Only a mini-player pull moves this page. The store outlives the player, so a pull never run
+  // back to zero (a docked player torn down) must not fade or shift the next title's page.
+  const RESTED_PULL = { progress: 0, shiftY: 0 }
+  const pull = $derived(mini ? $androidMiniPull : RESTED_PULL)
   const veil = $derived(Math.max(0, 1 - pull.progress * 2.5))
 
   // While this title plays, Previous/Next are the player's own Next: same release continued, the

@@ -13,7 +13,7 @@ vi.mock('$lib/settings/ui', () => ({
   preferredAudioLang: readable('jpn'), preferredSubLang: readable('eng'), providerLanguages: readable([]),
   providerAudio: { subscribe: (fn: (value: string) => void) => audio.subscribe(fn) },
 }))
-import { providerProblems, resolveOnlineStreams } from './onlinestream'
+import { namesAnotherProduction, providerProblems, resolveOnlineStreams } from './onlinestream'
 
 const anime: Media = { id: 123, format: 'TV', title: { romaji: 'Example' } }
 const movie: Media = { id: -1, catalog: { provider: 'tmdb', type: 'movie', id: '42' }, title: { english: 'Example Movie' } }
@@ -114,5 +114,53 @@ describe('Nuvio playback integration', () => {
     const batch = vi.fn()
     expect(await resolveOnlineStreams(movie, undefined, undefined, batch, controller.signal)).toEqual([])
     expect(batch).not.toHaveBeenCalled()
+  })
+
+  it('does not play an earlier film of a franchise for one that is not out yet', async () => {
+    const film: Media = { id: -3, catalog: { provider: 'tmdb', type: 'movie', id: '693134' }, format: 'MOVIE', type: 'MOVIE',
+      title: { english: 'Dune: Part Three' }, releaseDate: '2026-12-18' }
+    const rows = [
+      { url: 'https://cdn.test/1984.m3u8', title: 'Dune.1984.2160p.UHD.BluRay.REMUX.mkv', quality: '2160p' },
+      { url: 'https://cdn.test/base.m3u8', title: 'Dune 1080p', quality: '1080p' },
+      { url: 'https://cdn.test/two.m3u8', title: 'Dune: Part Two — Episode 1', quality: '1080p' },
+      { url: 'https://cdn.test/two-digits.m3u8', title: 'Dune Part 2', quality: '1080p' },
+      { url: 'https://cdn.test/film.m3u8', title: 'Dune: Part Three 1080p', quality: '1080p' },
+      { url: 'https://cdn.test/bare.m3u8', name: 'Server 2', quality: '2160p' },
+    ]
+    mocks.extensions.mockResolvedValue([provider('franchise', vi.fn().mockResolvedValue(rows))])
+    const kept = await resolveOnlineStreams(film, undefined)
+    expect(kept.map((row) => row.url)).toEqual(['https://cdn.test/film.m3u8', 'https://cdn.test/bare.m3u8'])
+    // A series is released under every kind of short name, and its seasons carry numbers.
+    mocks.extensions.mockResolvedValue([provider('series', vi.fn().mockResolvedValue([
+      { url: 'https://cdn.test/s2.m3u8', title: 'Example Series Season 2 — Episode 3', quality: '1080p' },
+    ]))])
+    expect(await resolveOnlineStreams(tv, 15)).toHaveLength(1)
+  })
+})
+
+describe('namesAnotherProduction', () => {
+  const dune = ['Dune: Part Three']
+  const itIs = (name: string, wanted = dune, year = 2026) => expect(namesAnotherProduction(name, wanted, year)).toBe(true)
+  const itIsNot = (name: string, wanted = dune, year = 2026) => expect(namesAnotherProduction(name, wanted, year)).toBe(false)
+
+  it('is told by the base title, a sequel number or a year', () => {
+    itIs('Dune'); itIs('[Group] Dune 1080p'); itIs('Dune.2160p.UHD.BluRay')
+    itIs('Dune: Part Two'); itIs('Dune Part 2'); itIs('Dune: Part Two (2024)')
+    itIs('Dune.1984.2160p.UHD.BluRay.REMUX.HDR.HEVC.DTS-HD.MA-GROUP')
+  })
+  it('is not the film itself, however its name is written', () => {
+    itIsNot('Dune: Part Three'); itIsNot('Dune Part 3 1080p'); itIsNot('Dune.Part.Three.2026.2160p.UHD.BluRay')
+    itIsNot('Dune 2026 1080p'); itIsNot('Dune: Part Three Extended Cut 1080p')
+    // Told by no year: a record without one cannot judge one.
+    itIsNot('Dune: Part Three (2026)', dune, undefined)
+  })
+  it('reads nothing into a name that is not a title, or a number the title does not have', () => {
+    itIsNot('1080p'); itIsNot('4k'); itIsNot('English Sub'); itIsNot('The Sleeper Must Awaken')
+    itIsNot('Sword Art Online Movie 1: Ordinal Scale', ['Sword Art Online the Movie: Ordinal Scale'])
+    itIsNot('Date A Live 5', ['Date A Live V'])
+  })
+  it('is not the film when the name is one of its own titles that starts a longer one', () => {
+    itIsNot('Lumen 1080p', ['Lumen', 'Lumen no Tobira']); itIsNot('Lumen', ['Lumen no Tobira', 'Lumen'])
+    itIs('Lumen 1080p', ['Lumen no Tobira'])
   })
 })

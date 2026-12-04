@@ -10,6 +10,7 @@ import { parseStreamDrm } from '$lib/player/drm'
 import { memo, cacheableList } from './online-cache'
 import { currentResolveTrace, traceResolve, traceResolveError } from '$lib/debug/resolve-trace'
 import { sourceTitleAliases } from './title-aliases'
+import { claimedTitleTokens } from './relevance'
 import { anilistIdOf } from '$lib/catalog/identity'
 import { nuvioMediaType, nuvioQueryArgs, nuvioVideoSources } from '$lib/extensions/nuvio-query'
 
@@ -201,6 +202,93 @@ function sameWords(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((word, index) => word === b[index])
 }
 
+// The number words a title counts with, read as how many. Cardinals and ordinals to twenty, the
+// tens above ("Twenty Six"), and the Roman numerals of two letters or more.
+const NUMBER_WORD = new Map<string, number>(Object.entries({
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17,
+  eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70,
+  eighty: 80, ninety: 90,
+  first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9,
+  tenth: 10, eleventh: 11, twelfth: 12, thirteenth: 13, fourteenth: 14, fifteenth: 15, sixteenth: 16,
+  seventeenth: 17, eighteenth: 18, nineteenth: 19, twentieth: 20,
+  ii: 2, iii: 3, iv: 4, vi: 6, vii: 7, viii: 8, ix: 9, xi: 11, xii: 12, xiii: 13, xiv: 14, xv: 15,
+  xvi: 16, xvii: 17, xviii: 18, xix: 19, xx: 20,
+}))
+const A_LONE_ROMAN = /^[ivx]$/
+const A_TEN = (value: number) => value >= 20 && value <= 90 && value % 10 === 0
+
+/** How many a number word names, where it is one: digits ("2", "08th"), a number word, a Roman
+ *  numeral of two letters or more. */
+function numberOf(word: string): number | undefined {
+  const digits = /^(\d+)(?:st|nd|rd|th)?$/.exec(word)
+  return digits ? Number(digits[1]) : NUMBER_WORD.get(word)
+}
+
+/** The numbers a title counts with, as values: digits ("Part 2", "08th"), number words ("Part
+ *  Two", "Part II"), so "Date A Live IV" and "Date A Live 4" carry the same number. Undefined
+ *  for a title with a lone I, V or X, which is a letter more often than a numeral ("Spy x Family",
+ *  "I Parry Everything"): nothing can be read from its numbers. */
+function titleNumbers(value: string): number[] | undefined {
+  const words = normalizeSearchTitle(value).split(' ').filter(Boolean)
+  if (words.some((word) => A_LONE_ROMAN.test(word))) return undefined
+  const out: number[] = []
+  for (let i = 0; i < words.length; i++) {
+    let number = numberOf(words[i])
+    if (number == null) continue
+    // "Eighty-Six" is one number, 86, and not eighty and then six.
+    const next = A_TEN(number) ? numberOf(words[i + 1] ?? '') : undefined
+    if (next != null && next < 10) { number += next; i++ }
+    out.push(number)
+  }
+  return out
+}
+
+/** Whether two titles count with the same numbers. Either side's being unreadable is no objection. */
+function sameNumbers(a: number[] | undefined, b: number[] | undefined): boolean {
+  if (!a || !b) return true
+  const sorted = (numbers: number[]) => [...numbers].sort((x, y) => x - y).join(',')
+  return sorted(a) === sorted(b)
+}
+
+const isYear = (number: number) => number >= 1900 && number <= 2100
+
+/** Whether the name a provider put on a film is of another production in its franchise. A provider
+ *  asked by id may still search by title, and for a film that is not out yet answer with the films
+ *  before it; its own name for the video is the one evidence of that. It is another production
+ *  when it is the base title of a longer one ("Dune" for "Dune: Part Three"), when both count
+ *  with a sequel number and the numbers differ ("Dune: Part Two", "Dune 2"), or when its year is
+ *  another one. How providers number a film series the title itself does not number ("Movie 1")
+ *  is not read, nor is a name with none of the title's first word in it (a quality, an episode's
+ *  name): neither is evidence. Films only: a series is released under every kind of short name. */
+export function namesAnotherProduction(name: string, wanted: string[], year?: number): boolean {
+  const claimed = claimedTitleTokens(name)
+  const titles = wanted.map(claimedTitleTokens)
+  if (!claimed.length || !titles.some((tokens) => tokens[0] === claimed[0])) return false
+  const numbers = titleNumbers(claimed.join(' '))
+  // A lone I, V or X: nothing can be read from its numbers.
+  if (!numbers) return false
+  // Its year, where it is the title's own, says which film it is; another one says another film.
+  const years = numbers.filter(isYear)
+  if (year && years.length) return years.every((number) => Math.abs(number - year) > 1)
+  // The base title alone, with nothing of the title's own where the title says more, and not itself
+  // one of the film's titles ("Lumen" for a film also called "Lumen no Tobira").
+  const startsTitle = (tokens: string[]) => claimed.every((token, index) => token === tokens[index])
+  if (!numbers.length && titles.some((tokens) => tokens.length > claimed.length && startsTitle(tokens))
+    && !titles.some((tokens) => tokens.length === claimed.length && startsTitle(tokens))) {
+    return true
+  }
+  const sequels = numbers.filter((number) => !isYear(number))
+  if (!sequels.length) return false
+  // Words the title has never used ("Extended") put the name beyond reading; its numbers are read
+  // in every spelling ("Two" where the title says "III").
+  const words = new Set(titles.flat())
+  if (!claimed.every((token) => words.has(token) || numberOf(token) != null)) return false
+  const counted = wanted.map((alias) => titleNumbers(alias)?.filter((number) => !isYear(number)))
+  if (!counted.some((aliasNumbers) => aliasNumbers?.length)) return false
+  return !counted.some((aliasNumbers) => aliasNumbers?.length && sameNumbers(sequels, aliasNumbers))
+}
+
 /**
  * Confidence that one provider title identifies one of the media's known titles.
  *
@@ -213,12 +301,20 @@ export function searchTitleScore(candidate: string, titles: string[]): number {
   const candidateNormalized = normalizeSearchTitle(candidate)
   const candidateWords = searchTitleWords(candidate)
   if (!candidateNormalized || !candidateWords.length) return 0
+  const candidateNumbers = titleNumbers(candidate)
 
   let best = 0
   for (const wanted of titles) {
     const wantedNormalized = normalizeSearchTitle(wanted)
     const wantedWords = searchTitleWords(wanted)
     if (!wantedNormalized || !wantedWords.length) continue
+    // A sequel's number tells it from the title it continues, however it is written ("Part Two",
+    // "Part 2", "Part II"). Where both count with numbers they have to be the same ones: "Dune:
+    // Part Two" is not "Dune: Part Three", a film not out yet, nor "Mob Psycho 100" its second
+    // season. A number only one side has says nothing: sites number seasons the title itself does
+    // not ("Railgun 3" for "Railgun T").
+    const wantedNumbers = titleNumbers(wanted)
+    if (candidateNumbers?.length && wantedNumbers?.length && !sameNumbers(candidateNumbers, wantedNumbers)) continue
 
     // Exact provider title (or exact meaningful words with harmless "(Dub)"/"(TV)" noise) wins.
     if (candidateNormalized === wantedNormalized || sameWords(candidateWords, wantedWords)) {
@@ -619,8 +715,13 @@ export async function resolveOnlineStreams(
         if (signal?.aborted) return []
         const seen = new Set<string>()
         const audioFilter = get(providerAudio)
+        const type = nuvioMediaType(media)
+        const year = media.startDate?.year ?? media.seasonYear ?? (Number(media.releaseDate?.slice(0, 4)) || undefined)
         const rows = nuvioVideoSources(result).flatMap(({ video, title, description }, index) => {
           if (audioFilter !== 'both' && video.audio && video.audio !== audioFilter) return []
+          // Answered by id, a film is still searched for by title at the provider, which for one
+          // that is not out yet answers with the films before it.
+          if (type === 'movie' && title && namesAnotherProduction(title, titles, year)) return []
           // Header variants can represent different routes even when their URL is identical.
           const key = JSON.stringify([video.url, Object.entries(video.headers ?? {}).sort(), video.audio])
           if (seen.has(key)) return []

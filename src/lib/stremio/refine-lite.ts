@@ -3,6 +3,7 @@ import {
   likelyOtherProduction,
   isEpisodeExtra,
   isStandaloneMovie,
+  namesOnlyTheTitleBase,
   selfDeclaredOtherProduction,
   wrongFranchiseSeason,
 } from './relevance'
@@ -59,6 +60,9 @@ export function refineStreamsLite(ctx: RefineLiteContext, streams: Stream[]): Re
     if (titles.length && wrongFranchiseSeason(s, titles)) return true
     if (titleEvidence && !relevant(s, titles)) return true
     if (likelyOtherProduction(s, ctx.year, ctx.absoluteNumbered ?? false, titles)) return true
+    // The app's base-title rule: a film asked for by "Dune: Part Three" and answered by
+    // "Dune.2160p.UHD.BluRay", with no year for the gate above to read. Films only, as there.
+    if (ctx.streamType === 'movie' && namesOnlyTheTitleBase(s, titles)) return true
     if (isEpisodeExtra(s)) return true
     if (isSeries && isStandaloneMovie(s)) return true
     return false

@@ -9,7 +9,10 @@
     className = '',
     itemClassName = 'min-w-0',
     overscanViewports = 1,
-    endThresholdPx = 900,
+    // How far below the viewport the grid's end may be before the next page is asked for. About
+    // one page of posters: asked for only at the very end, a fling reached a stop every time, with
+    // the page after it only then starting to load.
+    endThresholdPx = 1800,
     onEndReached,
     part,
     variant,

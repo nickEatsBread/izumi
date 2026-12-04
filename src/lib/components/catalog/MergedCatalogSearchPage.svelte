@@ -12,6 +12,7 @@
     type CatalogSelection,
   } from '$lib/settings/catalog'
   import { rankQuickSearchResults } from '$lib/search/global-search'
+  import { mergedResults } from '$lib/search/results-cache'
   import SearchTrending from '$lib/search/SearchTrending.svelte'
   import { hasTrending } from '$lib/search/trending'
   import VirtualGrid from '$lib/components/VirtualGrid.svelte'
@@ -44,18 +45,22 @@
   $effect(() => {
     void requestKey
     const abort = new AbortController()
+    // The results this search had when the page was last left this session.
+    const kept = mergedResults.get(requestKey)
     untrack(() => {
       requestAbort?.abort()
       requestAbort = abort
-      media = []
-      failedProviders = []
+      media = kept ? [...kept.media] : []
+      failedProviders = kept?.failedProviders ?? []
       seen.clear()
+      for (const item of kept?.media ?? []) seen.add(mediaKey(item))
       loading = false
       error = ''
-      hasNext = false
-      pageNumber = 1
+      hasNext = kept?.hasNext ?? false
+      pageNumber = kept?.page ?? 1
       generation++
-      if (settled) void loadMore()
+      // Kept results are drawn at once; the grid asks for the page after them at its end.
+      if (!kept && settled) void loadMore()
     })
     return () => abort.abort()
   })
@@ -64,6 +69,7 @@
     if (loading || !settled || (pageNumber > 1 && !hasNext)) return
     const activeGeneration = generation
     const abort = requestAbort
+    const key = requestKey
     loading = true
     try {
       // Page 1 shows each catalog's answer as it lands, so one slow catalog no longer holds the rest.
@@ -84,6 +90,8 @@
       failedProviders = result.failedProviders
       hasNext = result.hasNextPage && additions.length > 0
       pageNumber++
+      // Keep the search as far as it has loaded, for the page it is left for and returned from.
+      mergedResults.set(key, { media: $state.snapshot(media), page: pageNumber, hasNext, failedProviders })
     } catch (reason) {
       if (activeGeneration === generation && !abort?.signal.aborted) {
         error = reason instanceof Error ? reason.message : String(reason)

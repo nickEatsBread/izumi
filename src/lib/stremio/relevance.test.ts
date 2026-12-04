@@ -6,6 +6,7 @@ import {
   isEpisodeExtra,
   isStandaloneMovie,
   namesOnlyTheTitle,
+  namesOnlyTheTitleBase,
   selfDeclaredOtherProduction,
   wrongFranchiseSeason,
 } from './relevance'
@@ -752,5 +753,39 @@ describe('a title written with "×"', () => {
   it('matches the release that drops the sign as well as one that spells it', () => {
     expect(relevant(s('[Group] Kakegurui - S02 - 01 [1080p].mkv'), ['Kakegurui ××', 'Kakegurui xx'])).toBe(true)
     expect(relevant(s('[Group] Hunter x Hunter (2011) - 05 [1080p].mkv'), ['HUNTER×HUNTER (2011)'])).toBe(true)
+  })
+})
+
+describe('namesOnlyTheTitleBase (a film with a longer title answered by its franchise’s first word)', () => {
+  const dune = ['Dune: Part Three']
+  const scienceFuture = ['Dr. Stone: Science Future', 'Dr. Stone: Season 4']
+
+  it('is another film when its whole title is the start of the requested one', () => {
+    expect(namesOnlyTheTitleBase(s('Dune.2160p.UHD.BluRay.REMUX.HDR.HEVC.DTS-HD.MA.TrueHD.Atmos7.1-GROUP.mkv'), dune)).toBe(true)
+    expect(namesOnlyTheTitleBase(s('Dune 1080p BluRay x264.mkv'), dune)).toBe(true)
+    expect(namesOnlyTheTitleBase(s('[Group] Dune 1080p.mkv'), dune)).toBe(true)
+  })
+
+  it('is not, when the name says anything else in the title’s place', () => {
+    // Its year.
+    expect(namesOnlyTheTitleBase(s('Dune.2026.2160p.UHD.BluRay.mkv'), dune)).toBe(false)
+    expect(namesOnlyTheTitleBase(s('Dune (2026) 1080p.mkv'), dune)).toBe(false)
+    // A numeral where the title has the word.
+    expect(namesOnlyTheTitleBase(s('Dune Part 3 1080p WEB-DL.mkv'), dune)).toBe(false)
+    // The whole title.
+    expect(namesOnlyTheTitleBase(s('Dune.Part.Three.2026.1080p.WEB-DL.mkv'), dune)).toBe(false)
+    expect(namesOnlyTheTitleBase(s('Dune Part Three 1080p WEB-DL.mkv'), dune)).toBe(false)
+    // Its own number: a title numbered like a sequel is released by that number alone.
+    expect(namesOnlyTheTitleBase(s('Evangelion 1.0 1080p BluRay.mkv'), ['Evangelion: 1.0 You Are (Not) Alone'])).toBe(false)
+    expect(namesOnlyTheTitleBase(s('Rocky II 1080p BluRay.mkv'), ['Rocky II'])).toBe(false)
+  })
+
+  it('is not, when the name is a whole requested title of its own', () => {
+    expect(namesOnlyTheTitleBase(s('Dune 1080p.mkv'), ['Dune', 'Dune: Part Three'])).toBe(false)
+  })
+
+  it('never reads a numbered episode or batch as a film: a series is released under its shorthand', () => {
+    expect(namesOnlyTheTitleBase(s('[SubsPlease] Dr STONE S04E25 NF WEB-DL 1080p HEVC x265'), scienceFuture)).toBe(false)
+    expect(namesOnlyTheTitleBase(s('[Erai-raws] Dr. Stone - 12 [1080p].mkv'), scienceFuture)).toBe(false)
   })
 })

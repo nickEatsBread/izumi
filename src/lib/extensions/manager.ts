@@ -15,10 +15,13 @@ import { trackFetch, fetchEpoch } from './fetch-registry'
 import { currentResolveTrace, traceResolve } from '$lib/debug/resolve-trace'
 import { afterExtensionReady, settleExtensionMethods } from './method-stream'
 import { loadCachedExtensionModule } from './module-cache'
+import { createJvmBridgeQueue, type JvmCallPriority } from './jvm-bridge-queue'
 import { extensionSourceScheduler } from './source-scheduler'
 import { enabledTrackerFeedUrls } from './tracker-feeds'
 import { jvmRuntimeState, JVM_RUNTIME_STARTING_MESSAGE, registerJvmColdStartProbe } from './jvm-runtime-state'
 import { playing } from '$lib/player/session'
+
+export type { JvmCallPriority }
 
 // Main-thread orchestrator for source extensions. Loads each manifest, spawns one
 // isolated Worker per extension, bridges the extensions' HTTP through the CORS-free
@@ -859,24 +862,9 @@ type JvmQueuedCall = {
   run: () => Promise<void>
 }
 
-// The Android bridge creates two native threads for every call (worker + watchdog), while the
-// desktop host feeds every request through one long-lived JVM process. Letting Home/Search fan out
-// across every enabled source can therefore create a thread storm on Android and overload the
-// single runtime on desktop. Keep one cancellable lane for the bridge; stale queued searches are
-// removed immediately rather than being allowed to delay the user's next selection.
-const jvmCallQueue: JvmQueuedCall[] = []
-let jvmCallActive = false
-
-function pumpJvmCallQueue(): void {
-  if (jvmCallActive) return
-  const next = jvmCallQueue.shift()
-  if (!next) return
-  jvmCallActive = true
-  void next.run().finally(() => {
-    jvmCallActive = false
-    queueMicrotask(pumpJvmCallQueue)
-  })
-}
+// One cancellable lane for the bridge, ordered by what the user is waiting on; see
+// jvm-bridge-queue.ts for why a listing's pages are the one kind of call that may overlap.
+const jvmCallQueue = createJvmBridgeQueue()
 
 function jvmRequestId(): string {
   return `izumi-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
@@ -921,7 +909,7 @@ function invokeJvmNow<T>(method: string, args: Record<string, unknown>, signal?:
   })
 }
 
-function jvmInvoke<T>(method: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
+function jvmInvoke<T>(method: string, args: Record<string, unknown>, signal?: AbortSignal, priority: JvmCallPriority = 'interactive'): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     let queued = true
     let settled = false
@@ -951,8 +939,7 @@ function jvmInvoke<T>(method: string, args: Record<string, unknown>, signal?: Ab
     }
     const abortQueued = () => {
       if (!queued) return
-      const index = jvmCallQueue.indexOf(entry)
-      if (index >= 0) jvmCallQueue.splice(index, 1)
+      jvmCallQueue.remove(entry)
       finish(() => reject(new DOMException('Aborted', 'AbortError')))
     }
     if (signal?.aborted) {
@@ -960,8 +947,7 @@ function jvmInvoke<T>(method: string, args: Record<string, unknown>, signal?: Ab
       return
     }
     signal?.addEventListener('abort', abortQueued, { once: true })
-    jvmCallQueue.push(entry)
-    pumpJvmCallQueue()
+    jvmCallQueue.add(entry, priority)
   })
 }
 
@@ -1371,6 +1357,8 @@ export async function browseJvmCatalogSource(
   query = '',
   filters?: JvmSourceFilter[],
   signal?: AbortSignal,
+  // A listing's page by default: it may overlap one other page, and yields to a title opened.
+  priority: JvmCallPriority = 'page',
 ): Promise<JvmCatalogPageResult> {
   await requireJvmCatalogSource(sourceId)
   const response = await jvmInvoke<{ list?: Record<string, unknown>[]; hasNextPage?: unknown }>(method, {
@@ -1378,7 +1366,7 @@ export async function browseJvmCatalogSource(
     isAnime: true,
     page: Math.max(1, Math.floor(page)),
     ...(method === 'search' ? { query, ...(filters ? { filters } : {}) } : {}),
-  }, signal)
+  }, signal, priority)
   return { list: response.list ?? [], hasNextPage: response.hasNextPage === true }
 }
 
@@ -1386,13 +1374,14 @@ export async function detailJvmCatalogSource(
   sourceId: string,
   media: Record<string, unknown>,
   signal?: AbortSignal,
+  priority: JvmCallPriority = 'interactive',
 ): Promise<Record<string, unknown>> {
   await requireJvmCatalogSource(sourceId)
   return jvmInvoke<Record<string, unknown>>('getDetail', {
     sourceId,
     isAnime: true,
     media,
-  }, signal)
+  }, signal, priority)
 }
 
 export async function jvmCatalogSourceFilters(sourceId: string, signal?: AbortSignal): Promise<JvmSourceFilter[]> {
