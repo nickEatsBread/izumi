@@ -1,5 +1,5 @@
 import { persisted } from 'svelte-persisted-store'
-import { writable, get } from 'svelte/store'
+import { writable, get, type Writable } from 'svelte/store'
 import type { Media } from '$lib/anilist/types'
 import type { Stream } from '$lib/stremio/parse'
 import type { ContinueHint } from '$lib/stremio/play'
@@ -59,7 +59,42 @@ export interface DownloadItem {
 }
 
 /** Persisted map keyed by `<mediaId>:<episode>`. */
-export const downloads = persisted<Record<string, DownloadItem>>('downloads', {})
+const stored = persisted<Record<string, DownloadItem>>('downloads', {})
+
+type Progress = Pick<DownloadItem, 'downloaded' | 'bytes'>
+/** How long a download's progress may stay out of storage. It arrives several times a second per
+ *  item, and every tick used to re-serialise the whole list (each item with the stream it saves)
+ *  into localStorage, for as long as a download ran. */
+const PROGRESS_FLUSH_MS = 2_000
+let items: Record<string, DownloadItem> = {}
+let pending: Record<string, Progress> = {}
+const flushedAt = new Map<string, number>()
+const listeners = new Set<(value: Record<string, DownloadItem>) => void>()
+
+const withPending = (list: Record<string, DownloadItem>): Record<string, DownloadItem> => {
+  const merged = { ...list }
+  for (const id of Object.keys(pending)) if (merged[id]) merged[id] = { ...merged[id], ...pending[id] }
+  return merged
+}
+const publish = () => {
+  const value = withPending(items)
+  for (const listener of listeners) listener(value)
+}
+// The stored list's first reading arrives here synchronously, before anything can subscribe below.
+stored.subscribe((next) => {
+  // An item the stored list replaced or dropped takes no pending progress with it.
+  for (const id of Object.keys(pending)) if (next[id] !== items[id]) delete pending[id]
+  items = next
+  publish()
+})
+
+/** The download list as this session sees it: the stored list with the progress of the items being
+ *  fetched laid over it. Reads see live progress; writes go to storage. */
+export const downloads: Writable<Record<string, DownloadItem>> = {
+  subscribe(run) { listeners.add(run); run(withPending(items)); return () => { listeners.delete(run) } },
+  set: (value) => stored.set(value),
+  update: (fn) => stored.update(fn),
+}
 /** Live download speed (bytes/s) by id — not persisted. */
 export const speeds = writable<Record<string, number>>({})
 
@@ -97,11 +132,26 @@ export const downloadOf = (mediaId: number, ep: number | undefined): DownloadIte
 export const hasDownload = (mediaId: number, ep: number | undefined) =>
   downloadOf(mediaId, ep)?.status === 'done'
 
+const isProgress = (p: Partial<DownloadItem>) => Object.keys(p).every((field) => field === 'downloaded' || field === 'bytes')
+
 export function setItem(id: string, p: Partial<DownloadItem>) {
-  downloads.update((d) => (d[id] ? { ...d, [id]: { ...d[id], ...p } } : d))
+  if (!items[id]) return
+  if (isProgress(p) && Date.now() - (flushedAt.get(id) ?? 0) < PROGRESS_FLUSH_MS) {
+    pending = { ...pending, [id]: { ...pending[id], ...p } }
+    publish()
+    return
+  }
+  // A change of state (or the timed flush) carries the progress so far into the stored item first,
+  // so nothing the list shows ever moves backwards.
+  const carried = pending[id]
+  delete pending[id]
+  stored.update((d) => ({ ...d, [id]: { ...d[id], ...carried, ...p } }))
+  flushedAt.set(id, Date.now())
 }
 export function removeItem(id: string) {
-  downloads.update((d) => { const n = { ...d }; delete n[id]; return n })
+  delete pending[id]
+  flushedAt.delete(id)
+  stored.update((d) => { const n = { ...d }; delete n[id]; return n })
 }
 export function setSpeed(id: string, v: number | undefined) {
   speeds.update((s) => { const n = { ...s }; if (v == null) delete n[id]; else n[id] = v; return n })

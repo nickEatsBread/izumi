@@ -59,6 +59,38 @@ function hasEpisodeTitlesThrough(res: AniZipResponse, episode: number): boolean 
 // allowed concurrent play setup to issue duplicate, byte-identical AniZip GETs for one title.
 const networkInflight = new Map<number, Promise<AniZipResponse | undefined>>()
 
+type Stored = [AniZipResponse | undefined, number | undefined]
+/** What the database holds for one title, read once and then kept for the session. A record is large
+ *  (every episode's titles, artwork and ids), and one resolve asked for it once per candidate stream
+ *  that needed its ids, every read a structured clone of the whole thing; each Continue card read its
+ *  own again whenever Home mounted. Only the most recent few titles are kept: a long session visits
+ *  many. A refresh replaces the entry, so nothing here outlives what it wrote. */
+const KEPT_TITLES = 32
+const stored = new Map<number, Promise<Stored>>()
+
+const remember = (anilistId: number, value: Promise<Stored>) => {
+  stored.delete(anilistId)
+  stored.set(anilistId, value)
+  if (stored.size > KEPT_TITLES) {
+    for (const oldest of stored.keys()) { stored.delete(oldest); break }
+  }
+}
+
+const readStored = (anilistId: number): Promise<Stored> => {
+  const kept = stored.get(anilistId)
+  if (kept) { remember(anilistId, kept); return kept }
+  const reading = Promise.all([get<AniZipResponse>(key(anilistId)), get<number>(fetchedAtKey(anilistId))])
+  remember(anilistId, reading)
+  // A read that fails is not kept: the next call tries the database again.
+  void reading.catch(() => { if (stored.get(anilistId) === reading) stored.delete(anilistId) })
+  return reading
+}
+
+/** Drops what this session kept of the stored records. */
+export function forgetStoredAniZip(): void {
+  stored.clear()
+}
+
 export function fetchAniZip(
   anilistId: number,
   wantEpisode?: number,
@@ -76,10 +108,12 @@ function refreshAniZip(anilistId: number): Promise<AniZipResponse | undefined> {
       const response = await phttp(`https://api.ani.zip/mappings?anilist_id=${anilistId}`)
       if (!response.ok) return undefined
       const fresh = (await response.json()) as AniZipResponse
+      const now = Date.now()
       await Promise.all([
         set(key(anilistId), fresh),
-        set(fetchedAtKey(anilistId), Date.now()),
+        set(fetchedAtKey(anilistId), now),
       ])
+      remember(anilistId, Promise.resolve([fresh, now]))
       return fresh
     } catch {
       return undefined
@@ -95,10 +129,7 @@ async function fetchAniZipUncached(
   requireTitlesThrough?: number,
   maxAgeMs?: number,
 ): Promise<AniZipResponse | undefined> {
-  const [cached, fetchedAt] = await Promise.all([
-    get<AniZipResponse>(key(anilistId)),
-    get<number>(fetchedAtKey(anilistId)),
-  ])
+  const [cached, fetchedAt] = await readStored(anilistId)
   // Refetch when a requested episode is newer than the cache, or when an old record has
   // artwork but is still missing titles for episodes the user has watched. Missing titles
   // get a one-hour retry cooldown so repeatedly opening a detail page stays cache-only.
@@ -122,8 +153,9 @@ export async function getEpisodeMeta(
   // Render an existing cache immediately. Refreshing AniZip is useful for newly-aired episodes, but
   // it must never hold every thumbnail placeholder hostage while the network request completes.
   let cached: AniZipResponse | undefined
-  try { cached = await get<AniZipResponse>(key(anilistId)) } catch { /* fall through to network */ }
+  try { cached = (await readStored(anilistId))[0] } catch { /* fall through to network */ }
   if (cached) {
+    // The same record the refresh finds when it has nothing to do: no second publish then.
     void fetchAniZip(anilistId, undefined, requireTitlesThrough, EPISODE_META_REFRESH_MS)
       .then((fresh) => { if (fresh && fresh !== cached) onRefresh?.(parseEpisodes(fresh)) })
       .catch(() => {})

@@ -10,6 +10,10 @@ import type { ScheduleBadge } from '$lib/anilist/my-shows'
 
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
 
+/** The model of a host that has no theme template to feed. Nothing reads it (a ThemeNode mounts
+ *  only under its template), so the host skips building one. */
+export const NO_DISPLAY_MODEL = Object.freeze({}) as DisplayModel
+
 function strip(value?: string): string {
   let sanitized = value ?? ''
   let previous: string
@@ -169,12 +173,13 @@ export function mediaDisplayModel(media: Media, extras: Partial<DisplayModel> = 
 
 const remainingText = (seconds: number) => `${Math.max(1, Math.round(seconds / 60))}m left`
 
+const longDay = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' })
+
 /** An ISO day ("2026-09-16") in words in the viewer's locale ("16 September 2026"). */
 export function longDayText(iso?: string): string | undefined {
   const day = iso ? /^(\d{4})-(\d{2})-(\d{2})/.exec(iso) : null
   if (!day) return undefined
-  return new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' })
-    .format(new Date(Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3]))))
+  return longDay.format(new Date(Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3]))))
 }
 
 export function episodeDisplayModel(

@@ -49,7 +49,6 @@
   } from '$lib/settings/catalog'
   import { isSourceSelection, sourceAddon, sourcePackageOf } from '$lib/catalog/source-catalogs'
   import { listingHref, sourceMenus, type SourceMenu } from '$lib/catalog/source-menus'
-  import { extensionServiceSettings } from '$lib/extensions/manager'
   import { sourceProfiles } from '$lib/extensions/source-profiles'
   import UserRound from '@lucide/svelte/icons/user-round'
   import { interfaceMode } from '$lib/settings/interface-mode'
@@ -114,7 +113,11 @@
     if (!isSourceSelection(selection)) return
     let live = true
     sourceAddon(sourcePackageOf(selection)).then((addon) => { if (live) menus = sourceMenus(addon.manifest) }).catch(() => {})
-    extensionServiceSettings(sourcePackageOf(selection)).then((document) => { if (live) manyProfiles = !!sourceProfiles(document) }).catch(() => {})
+    // The extension manager is a browse-time module; only a source screen's rail needs it.
+    import('$lib/extensions/manager')
+      .then(({ extensionServiceSettings }) => extensionServiceSettings(sourcePackageOf(selection)))
+      .then((document) => { if (live) manyProfiles = !!sourceProfiles(document) })
+      .catch(() => {})
     return () => { live = false }
   })
   const MENU_ICONS = { bookmark: Bookmark, history: History, calendar: CalendarDays, list: List }

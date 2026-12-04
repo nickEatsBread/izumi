@@ -59,7 +59,10 @@ describe('search box mode wiring', () => {
     const home = read('../../routes/app/home/+page.svelte')
     expect(home).toContain("const searchMode = $derived($interfaceMode === 'search')")
     expect(home).toContain('const usesAniListHome = $derived(!searchMode && (')
-    expect(home).toContain('{#if searchMode}\n  <ReleaseSearchHome />\n{:else if $offlineMode}')
+    // Mounted through Lazy so the release-resolve stack stays off Home's boot path.
+    expect(home).toContain('{#if searchMode}\n  <Lazy load={loadReleaseSearchHome} />\n{:else if $offlineMode}')
+    expect(home).toContain("const loadReleaseSearchHome = () => import('$lib/components/release-search/ReleaseSearchHome.svelte')")
+    expect(home).not.toContain("import ReleaseSearchHome from")
   })
 
   it('offers the Interface choice in Settings', () => {

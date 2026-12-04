@@ -4,6 +4,7 @@
   import { airingDate, countdownShown, fullCountdown, wordsCountdown } from '$lib/detail/airing-countdown'
   import { themePresentation } from '$lib/themes/runtime'
   import { resolveDetail, type DetailCountdown } from '$lib/themes/presentation'
+  import { liveInterval } from '$lib/util/live-clock'
 
   // "Episode 12 in 2d 21h", "Episode 12 will be released in 4 days 19 hrs 43 mins", "Episode 12 airs in
   // 4 days 19 hours", the full count down to seconds, or "Next episode 12" over its local airing time.
@@ -24,10 +25,8 @@
   } = $props()
   const opened = Date.now()
   let now = $state(opened)
-  $effect(() => {
-    const timer = setInterval(() => (now = Date.now()), variant === 'full' ? 1000 : 60_000)
-    return () => clearInterval(timer)
-  })
+  // The page stays mounted under a player and in the background: the clock waits those out.
+  $effect(() => liveInterval(() => (now = Date.now()), variant === 'full' ? 1000 : 60_000))
   const next = $derived(media.nextAiringEpisode)
   // `airingAt` is absolute; older records only carry `timeUntilAiring` (relative to when they were fetched).
   const seconds = $derived(next ? Math.max(0, Math.round(next.airingAt ? next.airingAt - now / 1000 : next.timeUntilAiring)) : 0)

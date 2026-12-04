@@ -9,6 +9,7 @@
   import { loadAiringWeek } from '$lib/anime/airing-week'
   import type { AiringTodayBlock } from '$lib/home/blocks'
   import { nearViewport } from '$lib/util/near-viewport'
+  import { liveInterval } from '$lib/util/live-clock'
 
   // Today's airings in time order, the "today's releases" panel of streaming sites: the poster, the
   // title and the local airing time, ticked once it has aired. `clock` adds the date and a live clock
@@ -45,10 +46,8 @@
     return () => controller.abort()
   })
 
-  $effect(() => {
-    const timer = setInterval(() => (now = Date.now()), block.clock ? 1000 : 30_000)
-    return () => clearInterval(timer)
-  })
+  // Home stays mounted under a player and in the background: the clock waits those out.
+  $effect(() => liveInterval(() => (now = Date.now()), block.clock ? 1000 : 30_000))
 
   const ordinal = (day: number) => {
     const tens = day % 100

@@ -24,7 +24,10 @@ describe('Home blocks wiring', () => {
     const editor = read('../catalog/HomeEditor.svelte')
     expect(editor).toContain('addHomeBlock(target, rows, type')
     expect(editor).toContain('blockRowOptions(target, $catalogHomeLayouts, $homeBlocks)')
-    expect(editor).toContain('<BlockSettings')
+    // Mounted through Lazy, so the sheet's code leaves every Home's boot path.
+    expect(editor).toContain("const loadBlockSettings = () => import('$lib/components/home/BlockSettings.svelte')")
+    expect(editor).toContain('<Lazy load={loadBlockSettings} props={{ id: $homeBlockSettingsId, target, rows: tabRows, onclose: () => homeBlockSettingsId.set(null) }} />')
+    expect(editor).not.toMatch(/^import BlockSettings from/m)
     expect(editor).toContain('pruneHomeBlocks()')
     const frame = read('../catalog/HomeRowFrame.svelte')
     expect(frame).toContain('removeHomeBlock(target, rowId)')

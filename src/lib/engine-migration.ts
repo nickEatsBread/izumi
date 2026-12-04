@@ -4,6 +4,7 @@ import { platform } from '@tauri-apps/plugin-os'
 import { classifyStorageKey } from '$lib/storage/key-policy'
 import { exportLibraryStorage, isLibraryCollection, restoreLibraryStorage } from '$lib/storage/library-db'
 import { scheduleBootWork } from '$lib/util/boot-work'
+import { liveInterval } from '$lib/util/live-clock'
 
 /**
  * One-time move of a Linux install's data from the WebKitGTK build to the CEF build.
@@ -62,13 +63,15 @@ export function startEngineMigrationWriter(storage: Storage): () => void {
   if (!linux || navigator.userAgent.includes('Chrome/')) return () => {}
   const write = () => writeEngineMigration(storage).catch((error) => console.warn('[engine-migration]', error))
   void scheduleBootWork('engine-migration', write, 10_000)
-  const timer = setInterval(write, WRITE_EVERY_MS)
+  // The export reads the whole library and serialises every stored value on the main thread: not
+  // in the middle of a video, and not while the window is hidden. It runs as soon as either ends.
+  const stopClock = liveInterval(write, WRITE_EVERY_MS)
   // Tauri closes the window only after this handler settles, so it must resolve, and quickly.
   const unlisten = getCurrentWindow().onCloseRequested(() =>
     Promise.race([write(), new Promise<void>((resolve) => setTimeout(resolve, CLOSE_WAIT_MS))]))
     .catch(() => () => {})
   return () => {
-    clearInterval(timer)
+    stopClock()
     void unlisten.then((stop) => stop())
   }
 }

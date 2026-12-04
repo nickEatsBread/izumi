@@ -24,6 +24,7 @@
   import * as h from '$lib/haptics'
   import { isAndroid, isMobile, isWebKitGtk } from '$lib/platform'
   import { get } from 'svelte/store'
+  import { liveInterval } from '$lib/util/live-clock'
   import { linear, quintOut } from 'svelte/easing'
   import { motion, type MotionParams } from '$lib/motion/gm-motion'
   import { gameMode, playing } from '$lib/player/session'
@@ -629,12 +630,12 @@
   )
   // The compact badge only shows seconds inside the last minute; beyond that its text is
   // minute-granular, so a 1 s tick just recomputed two labels 60×/min for nothing (measurable on
-  // the Deck iGPU while idling on Home). Tick fast only when the countdown is nearly over.
+  // the Deck iGPU while idling on Home). Tick fast only when the countdown is nearly over, and not
+  // at all under a player or in the background (live-clock.ts).
   const heroClockTickMs = $derived(nextAiringAt && nextAiringAt - clock / 1000 < 90 ? 1_000 : 15_000)
   $effect(() => {
     if (!showOverlay) return
-    const timer = setInterval(() => (clock = Date.now()), heroClockTickMs)
-    return () => clearInterval(timer)
+    return liveInterval(() => (clock = Date.now()), heroClockTickMs)
   })
   const productionLabel = $derived(current?.studios?.nodes?.[0]?.name || season(current))
   const featuredRankLabel = $derived(current?.featuredRank

@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('idb-keyval', () => ({ get: mocks.get, set: mocks.set }))
 vi.mock('$lib/net/http', () => ({ phttp: mocks.phttp }))
 
-import { episodeRatingPercent, fetchAniZip, getEpisodeMeta, getEpisodeSeasonMap, getExtensionIds, parseEpisodes } from './index'
+import { episodeRatingPercent, fetchAniZip, forgetStoredAniZip, getEpisodeMeta, getEpisodeSeasonMap, getExtensionIds, parseEpisodes } from './index'
 
 const RES = {
   episodes: {
@@ -52,6 +52,7 @@ const LAGGING_SEASON = {
 
 describe('repaired episode coordinates', () => {
   beforeEach(() => {
+    forgetStoredAniZip()
     mocks.get.mockReset()
     mocks.set.mockReset()
     mocks.phttp.mockReset()
@@ -84,6 +85,7 @@ describe('episodeRatingPercent', () => {
 describe('fetchAniZip watched titles', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    forgetStoredAniZip()
     mocks.get.mockReset()
     mocks.set.mockReset()
     mocks.phttp.mockReset()
@@ -123,8 +125,8 @@ describe('fetchAniZip watched titles', () => {
     const cached = { episodes: { '1': { image: 'old.jpg', title: { en: 'Old' } } } }
     const fresh = { episodes: { '1': { image: 'new.jpg', title: { en: 'New' } } } }
     vi.spyOn(Date, 'now').mockReturnValue(now)
-    // getEpisodeMeta's immediate read, followed by fetchAniZip's cache + timestamp reads.
-    mocks.get.mockResolvedValueOnce(cached).mockResolvedValueOnce(cached).mockResolvedValueOnce(0)
+    // getEpisodeMeta's one read of the record and its timestamp, which the refresh it starts shares.
+    mocks.get.mockResolvedValueOnce(cached).mockResolvedValueOnce(0)
     mocks.phttp.mockResolvedValue({ ok: true, json: async () => fresh })
     const refreshed = vi.fn()
 
@@ -148,5 +150,28 @@ describe('fetchAniZip watched titles', () => {
     await expect(general).resolves.toBe(RES)
     await expect(episodeSpecific).resolves.toBe(RES)
     expect(mocks.set).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads a title from the database once, then serves the session from what the refresh wrote', async () => {
+    const stale = { episodes: { '1': { image: 'one.jpg' } } }
+    const fresh = { episodes: { '1': { image: 'one.jpg', title: { en: 'One' } } } }
+    mocks.get.mockResolvedValueOnce(stale).mockResolvedValueOnce(0)
+    mocks.phttp.mockResolvedValue({ ok: true, json: async () => fresh })
+
+    // One resolve asks per candidate stream, and Home's cards ask again on every mount.
+    for (let ask = 0; ask < 4; ask++) await expect(fetchAniZip(8, undefined, 1)).resolves.toBe(fresh)
+    expect(mocks.phttp).toHaveBeenCalledOnce()
+    expect(mocks.get).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not keep a read that failed', async () => {
+    mocks.get.mockRejectedValueOnce(new Error('database closed'))
+    await expect(fetchAniZip(9)).rejects.toThrow('database closed')
+
+    mocks.get.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined)
+    mocks.phttp.mockResolvedValue({ ok: false, json: async () => ({}) })
+    await expect(fetchAniZip(9)).resolves.toBeUndefined()
+    // Two gets per read: the record and its timestamp.
+    expect(mocks.get).toHaveBeenCalledTimes(4)
   })
 })

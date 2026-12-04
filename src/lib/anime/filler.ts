@@ -1,8 +1,8 @@
-import { fetch as httpFetch } from '@tauri-apps/plugin-http'
+import { phttp } from '$lib/net/http'
 
 // Filler-episode numbers per AniList media id, from a pre-scraped AnimeFillerList
 // dump. Loaded once, cached for the
-// session. Via the Tauri HTTP plugin so it isn't blocked by the webview.
+// session. Through the pooled native client so it isn't blocked by the webview.
 let fillerMap: Record<number, number[]> | null = null
 let loading: Promise<Record<number, number[]>> | null = null
 
@@ -10,7 +10,7 @@ function load(): Promise<Record<number, number[]>> {
   if (fillerMap) return Promise.resolve(fillerMap)
   loading ??= (async () => {
     try {
-      const r = await httpFetch('https://raw.githubusercontent.com/ThaUnknown/filler-scrape/master/filler.json')
+      const r = await phttp('https://raw.githubusercontent.com/ThaUnknown/filler-scrape/master/filler.json')
       fillerMap = r.ok ? ((await r.json()) as Record<number, number[]>) : {}
     }
     catch { fillerMap = {} }

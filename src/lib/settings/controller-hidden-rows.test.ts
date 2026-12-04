@@ -23,10 +23,11 @@ describe('rows hidden in controller mode (spec §5.6)', () => {
   })
 
   it('hides those rows exactly where their search hits go', () => {
-    expect(controllerHides('wheel-scroll-carousels', { tv: true, gamemode: false })).toBe(true)
-    expect(controllerHides('mouse-drag-carousels', { tv: false, gamemode: true })).toBe(true)
-    expect(controllerHides('haptics', { tv: false, gamemode: true })).toBe(false)
-    expect(controllerHides('haptics', { tv: true, gamemode: false })).toBe(true)
+    const hides = (key: string, tv: boolean, gamemode: boolean) => controllerHides(key, { tv, gamemode }, SETTINGS_SEARCH_INDEX)
+    expect(hides('wheel-scroll-carousels', true, false)).toBe(true)
+    expect(hides('mouse-drag-carousels', false, true)).toBe(true)
+    expect(hides('haptics', false, true)).toBe(false)
+    expect(hides('haptics', true, false)).toBe(true)
     const keys = (env: SettingsSearchEnv) => searchSettings('carousels', env).map((item) => item.key)
     expect(keys({ android: false })).toEqual(expect.arrayContaining(['wheel-scroll-carousels', 'mouse-drag-carousels']))
     expect(keys({ android: false, gamemode: true })).not.toContain('wheel-scroll-carousels')
@@ -39,9 +40,24 @@ describe('rows hidden in controller mode (spec §5.6)', () => {
     const row = read('../components/settings/SettingsRow.svelte')
     expect(search).toContain('lite: !$inAppPlayerAvailable, gamemode: $gameMode')
     expect(row).toContain("import { controllerHides, controllerSurfaces, settingsControllerMode } from '$lib/settings/surface'")
-    expect(row).toContain('const shown = $derived(!controllerHides(settingKey, $controllerSurfaces))')
+    expect(row).toContain("import { SETTINGS_SEARCH_INDEX } from '$lib/settings/search'")
+    expect(row).toContain('const shown = $derived(!controllerHides(settingKey, $controllerSurfaces, SETTINGS_SEARCH_INDEX))')
     expect(row).toContain('{#if shown}')
     expect(row.trimEnd().endsWith('{/if}')).toBe(true)
+  })
+
+  // The shell (Sidebar) mounts `surface` at boot. The index it used to import by default is the whole
+  // Settings table, which only the rows need; so the index is the caller's to pass.
+  it('keeps the search index off the boot path: surface takes the index, it does not import it', () => {
+    const surface = read('./surface.ts')
+    expect(surface).not.toMatch(/^import \{[^}]*SETTINGS_SEARCH_INDEX/m)
+    expect(surface).toMatch(/index: readonly SettingSearchItem\[\],\s*\): boolean/)
+    expect(surface).not.toMatch(/index[^=]*=\s*SETTINGS_SEARCH_INDEX/)
+    // The one production caller passes it.
+    const row = read('../components/settings/SettingsRow.svelte')
+    const calls = row.match(/controllerHides\([^)]*\)/g) ?? []
+    expect(calls.length).toBeGreaterThan(0)
+    for (const call of calls) expect(call).toContain('SETTINGS_SEARCH_INDEX')
   })
 
   // A fold whose rows all hide on a surface would be an empty, focusable header there (controller
@@ -55,7 +71,7 @@ describe('rows hidden in controller mode (spec §5.6)', () => {
       const [href, id] = fold.split('#')
       for (const surface of ['tv', 'gamemode'] as const) {
         const surfaces = { tv: surface === 'tv', gamemode: surface === 'gamemode' }
-        if (!items.every((item) => controllerHides(item.key, surfaces))) continue
+        if (!items.every((item) => controllerHides(item.key, surfaces, SETTINGS_SEARCH_INDEX))) continue
         const page = read(`../../routes${href}/+page.svelte`)
         const gated = new RegExp(String.raw`\{#if [^}]*!\$(?:${stores[surface]})\b[^}]*\}\s*<SettingsSubcategory id="${id}"`)
         const ownContent = new RegExp(String.raw`<SettingsSubcategory id="${id}"[^>]*>\s*\{#if \$(?:${stores[surface]})\}`)
