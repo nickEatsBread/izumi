@@ -58,6 +58,11 @@ flatpak/.flatpak-builder/
 flatpak/izumi-key.gpg
 .claude/
 
+# Personal editor settings and local agent skills
+.vscode/
+/.agents/skills/
+/skills-lock.json
+
 # Local capture/probe dumps (not part of the app)
 .probe/
 /src-tauri/.idea
