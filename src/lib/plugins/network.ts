@@ -3,6 +3,7 @@
  *  they are that endpoint (a model running on this computer), which may then use plain HTTP.
  *  shortcut: checks the URL's literal host, not its DNS answer, so a public name that resolves to a
  *  private address is not caught; upgrade to a resolving check in Rust (spec §7.4 plugin_fetch). */
+import { domainMatches } from './manifest'
 
 const PRIVATE_V4 = [/^127\./, /^10\./, /^192\.168\./, /^172\.(1[6-9]|2\d|3[01])\./, /^169\.254\./, /^0\./, /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./]
 
@@ -12,11 +13,6 @@ export function isLocalHost(hostname: string): boolean {
   if (PRIVATE_V4.some((pattern) => pattern.test(host))) return true
   // IPv6 loopback, unspecified, unique-local (fc00::/7) and link-local (fe80::/10).
   return host === '::1' || host === '::' || /^f[cd][0-9a-f]{0,2}:/.test(host) || /^fe[89ab][0-9a-f]?:/.test(host)
-}
-
-function domainMatches(hostname: string, domain: string): boolean {
-  if (domain.startsWith('*.')) return hostname.endsWith(domain.slice(1)) && hostname.length > domain.length - 1
-  return hostname === domain
 }
 
 /** The parsed URL when the plugin may fetch it, otherwise an Error naming the reason. */

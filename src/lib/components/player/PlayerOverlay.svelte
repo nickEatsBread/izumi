@@ -91,6 +91,10 @@
   import { addSceneBookmark } from '$lib/player/scene-bookmarks'
   import { sceneBookmarksEnabled } from '$lib/settings/ui'
   import { controlDesktopCast, desktopCastSession, desktopCastStatus, desktopCastSessionMatchesPlayback, seekActiveDesktopCast } from '$lib/player/desktop-cast'
+  import PluginSongCard from './PluginSongCard.svelte'
+  import { cardKindFor } from '$lib/plugins/card'
+  import { openPluginPanel } from '$lib/plugins/host'
+  import { skipWindows, toSkipWindows } from '$lib/player/skip-windows'
 
   // In-app player overlay. mpv is embedded into the MAIN window (behind the
   // webview) by `player_embed`; this transparent overlay paints the controls on
@@ -394,6 +398,19 @@
     return () => clearTimeout(skipT)
   })
   const showSkip = $derived(!!currentSeg && !autoSkipCurrent && (skipTimer || controlsVisible))
+  // The episode's opening and ending, reported to plugins with `player.status` (Plugin API 3).
+  // Gone with the player, so nothing reports a window of a video that is no longer open.
+  $effect(() => {
+    skipWindows.set(toSkipWindows(segments))
+    return () => skipWindows.set([])
+  })
+  // A plugin's card for the opening or ending that plays: like the Skip button, only while the
+  // controls are up and never in the moment an auto-skip takes. Never over a menu or a plugin panel,
+  // the small player, a float, or Game mode's own chrome.
+  const cardKind = $derived(
+    controlsVisible && !autoSkipCurrent && !gmMode && !docked && !$pictureInPicture
+      && !$playerMenuOpen && !$trackMenuOpen && !subtitleEditorOpen && $openPluginPanel === null
+      ? cardKindFor(currentSeg) : null)
   // Where an episode follows, the source's credits button goes on to it the way the Next button does
   // (the same aired gate as Controls); every other segment's button seeks past the segment.
   const skipToNext = $derived(!!currentSeg?.credits && np.episode != null && np.airedTotal != null && np.episode < np.airedTotal)
@@ -2027,6 +2044,9 @@
       // The end-of-series rating prompt owns the keyboard while up: its arrows move the score,
       // Enter saves, Escape dismisses — none of them may seek, pause or close the player under it.
       if (get(seriesRatingPrompt)) return
+      // Enter on the card a plugin left for this opening or ending is the card's, not the skip key:
+      // focus says the viewer chose it.
+      if (e.key === 'Enter' && e.target instanceof Element && e.target.closest('[data-part="player.card"]')) return
       // Escape closes an open player menu (right-click menu, episodes, settings, tracks, Cast) instead
       // of leaving fullscreen under it — the keyboard twin of the pad's B.
       if (e.key === 'Escape' && get(playerMenuOpen)) {
@@ -2401,6 +2421,8 @@
       {skipLabel}
     </button>
   {/if}
+
+  <PluginSongCard kind={cardKind} />
 
   {#if pausedIdle}
     <PausedSummary media={$nowPlayingMedia?.media} episode={$nowPlayingMedia?.episode ?? np.episode ?? undefined} title={np.animeTitle || np.title} />

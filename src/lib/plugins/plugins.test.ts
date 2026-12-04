@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { grantText, parseManifest } from './manifest'
+import { PLUGIN_API, SCOPE_TEXT, cardSearchUrl, grantText, parseManifest } from './manifest'
 import { checkPluginUrl, isLocalHost } from './network'
 import { classifyStorageKey } from '$lib/storage/key-policy'
 
@@ -32,7 +32,7 @@ describe('plugin manifest', () => {
 
   it('refuses what izumi would not run', () => {
     const base = example()
-    expect(() => parseManifest({ ...base, pluginApi: 3 })).toThrow('different version')
+    expect(() => parseManifest({ ...base, pluginApi: PLUGIN_API + 1 })).toThrow('different version')
     expect(() => parseManifest({ ...base, pluginApi: 0 })).toThrow('different version')
     expect(() => parseManifest({ ...base, id: 'Bad Id' })).toThrow('id')
     expect(() => parseManifest({ ...base, permissions: { scopes: ['library.write'] } })).toThrow('Unknown plugin permission')
@@ -62,6 +62,71 @@ describe('plugin manifest', () => {
     expect(grantText(a)).toBe(grantText(b))
     const c = parseManifest({ ...example(), permissions: { scopes: ['player.panel'] } })
     expect(grantText(c)).not.toBe(grantText(a))
+  })
+})
+
+// A plugin shaped like a song-name card (API 3): it looks the song up on one host, and a click
+// searches on the platform the viewer picked.
+const songbird = () => ({
+  app: 'izumi', kind: 'plugin', schemaVersion: 1, pluginApi: 3,
+  id: 'watch.izumi.songbird', name: 'Songbird', version: '1.0.0', author: 'Izumi',
+  description: 'Names the opening that plays.',
+  main: { path: 'main.js', sha256: 'a'.repeat(64) },
+  permissions: {
+    scopes: ['network', 'player.events', 'player.card'],
+    network: { domains: ['api.theme.example', '*.music.example'], reason: 'Looks the song up, and opens the search you pick.' },
+  },
+  settings: [
+    { id: 'platform', type: 'select', label: 'Search on', default: 'tune', options: [{ value: 'tune', label: 'Tune' }, { value: 'note', label: 'Note' }] },
+  ],
+  card: { setting: 'platform', search: { tune: 'https://tune.music.example/search?q={q}', note: 'https://note.music.example/find/{q}' } },
+})
+
+describe('plugin card (API 3)', () => {
+  it('takes a card with its permission, a select setting that picks the platform, and pages on approved hosts', () => {
+    const manifest = parseManifest(songbird())
+    expect(manifest.card).toEqual({ setting: 'platform', search: songbird().card.search })
+    expect(SCOPE_TEXT['player.card']).not.toBe('')
+  })
+
+  it('refuses a card that could open a page the viewer did not approve', () => {
+    const base = songbird()
+    const card = (patch: Record<string, unknown>) => ({ ...base, card: { ...base.card, ...patch } })
+    const search = (value: string) => card({ search: { tune: value } })
+    expect(() => parseManifest({ ...base, card: base.card, permissions: { ...base.permissions, scopes: ['network', 'player.events'] } })).toThrow('player.card')
+    expect(() => parseManifest({ ...base, card: { ...base.card, setting: 'missing' } })).toThrow('select')
+    expect(() => parseManifest({ ...base, card: { ...base.card, setting: base.settings[0].id }, settings: [{ id: 'platform', type: 'text', label: 'Where' }] })).toThrow('select')
+    expect(() => parseManifest(card({ search: {} }))).toThrow('between 1 and 20')
+    expect(() => parseManifest(search('https://tune.music.example/search'))).toThrow('{q}')
+    expect(() => parseManifest(search('https://tune.music.example/{q}/{q}'))).toThrow('{q}')
+    expect(() => parseManifest(search('http://tune.music.example/search?q={q}'))).toThrow('https')
+    expect(() => parseManifest(search('https://u:p@tune.music.example/search?q={q}'))).toThrow('credentials')
+    expect(() => parseManifest(search('https://evil.test/search?q={q}'))).toThrow('approved domain')
+    expect(() => parseManifest(search('https://music.example/search?q={q}'))).toThrow('approved domain')
+    // A viewer-entered endpoint is no approval for a card: the host has to be a fixed domain.
+    expect(() => parseManifest({
+      ...base, permissions: { scopes: ['network', 'player.events', 'player.card'], network: { domains: [], fromSetting: 'where', reason: 'x' } },
+      settings: [...base.settings, { id: 'where', type: 'url', label: 'Server' }], card: { setting: 'platform', search: { tune: 'https://tune.music.example/search?q={q}' } },
+    })).toThrow('approved domain')
+  })
+
+  it('asks again for the new permission, and still accepts the two older APIs', () => {
+    const raw = songbird()
+    const withCard = parseManifest(raw)
+    const without = parseManifest({ ...raw, card: undefined, permissions: { ...raw.permissions, scopes: ['network', 'player.events'] } })
+    expect(grantText(withCard)).not.toBe(grantText(without))
+    expect(parseManifest(example()).card).toBeUndefined()
+    expect(parseManifest({ ...example(), pluginApi: 2 }).card).toBeUndefined()
+  })
+
+  it('builds the search page from the template, with the text encoded once', () => {
+    const domains = songbird().permissions.network.domains
+    const url = cardSearchUrl(songbird().card.search.tune, '青く光る / 美波', domains)
+    expect(url).toBeInstanceOf(URL)
+    expect(String(url)).toBe('https://tune.music.example/search?q=%E9%9D%92%E3%81%8F%E5%85%89%E3%82%8B%20%2F%20%E7%BE%8E%E6%B3%A2')
+    expect(String(cardSearchUrl(songbird().card.search.note, 'x{y}', domains))).toBe('https://note.music.example/find/x%7By%7D')
+    expect(String(cardSearchUrl('https://tune.music.example/?q={q}', 'a&b', domains))).toBe('https://tune.music.example/?q=a%26b')
+    for (const bad of ['https://tune.music.example/', 'https://music.example/?q={q}', 'https://evil.test/?q={q}']) expect(cardSearchUrl(bad, 'x', domains)).toBeInstanceOf(Error)
   })
 })
 
