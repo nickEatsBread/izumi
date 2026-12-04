@@ -30,10 +30,12 @@ const SECRET_KEYS: ReadonlySet<string> = new Set([
 const SECRET_PREFIXES = ['opensubtitles-', 'simkl-', 'trakt-', 'plugin-secret-'] as const
 
 /** Sign-in in flight and session state: never exported, never restored. The last three live in
- *  sessionStorage today; they are listed so that moving one to localStorage cannot leak it. */
+ *  sessionStorage today; they are listed so that moving one to localStorage cannot leak it. The
+ *  airing schedule is a cache the tracker lists rebuild, and it names the tracker it was built for. */
 const TRANSIENT_KEYS: ReadonlySet<string> = new Set([
   'trakt-browser-auth-v1', 'companion-client-restore-v1',
   'companion-client-claim-v1', 'izumi-unlocked-profile-v1', 'izumi-reset-requested',
+  'airing-notification-schedule',
 ])
 
 /** This install's identity (owner decision 15): never exported, even with secrets. A restore never

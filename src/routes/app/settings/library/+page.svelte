@@ -29,7 +29,8 @@
     type ContinueWatchingCatalogScope,
   } from '$lib/settings/catalog'
   import {
-    absoluteEpisodeNumbers, airingNotificationLeadMinutes, airingNotifications, browseLayout, cwDismissAction,
+    absoluteEpisodeNumbers, airingNotificationLeadMinutes, airingNotificationPlanningList, airingNotifications,
+    airingNotificationWatchingList, browseLayout, cwDismissAction,
     episodeLayout, episodeQueueEnabled, hideSpoilers, ratingOnPage, ratingStyle, scheduleDefaultTab, scheduleLayout,
     scheduleShowNextUp, scheduleStickyHeader,
     type BrowseLayout, type CwDismissAction, type EpisodeLayout, type RatingOnPage, type RatingStyle,
@@ -470,6 +471,29 @@
       {/snippet}
     </SettingsRow>
     {#if $airingNotifications}
+      <!-- Each list is opted into on its own: the alerts cover played titles only until one is on. -->
+      <SettingsRow
+        settingKey="episode-airing-notifications-watching"
+        title={m.settings_notifications_watching()}
+        description={m.settings_notifications_watching_hint()}
+        onActivate={() => ($airingNotificationWatchingList = !$airingNotificationWatchingList)}
+        pressed={$airingNotificationWatchingList}
+      >
+        {#snippet control()}
+          <SettingsSwitch value={$airingNotificationWatchingList} onToggle={() => ($airingNotificationWatchingList = !$airingNotificationWatchingList)} label={m.settings_notifications_watching()} interactive={false} />
+        {/snippet}
+      </SettingsRow>
+      <SettingsRow
+        settingKey="episode-airing-notifications-planning"
+        title={m.settings_notifications_planning()}
+        description={m.settings_notifications_planning_hint()}
+        onActivate={() => ($airingNotificationPlanningList = !$airingNotificationPlanningList)}
+        pressed={$airingNotificationPlanningList}
+      >
+        {#snippet control()}
+          <SettingsSwitch value={$airingNotificationPlanningList} onToggle={() => ($airingNotificationPlanningList = !$airingNotificationPlanningList)} label={m.settings_notifications_planning()} interactive={false} />
+        {/snippet}
+      </SettingsRow>
       <SettingsChoiceRow
         title={m.settings_notify_me()}
         value={String($airingNotificationLeadMinutes)}

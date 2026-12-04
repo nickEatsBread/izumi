@@ -30,6 +30,7 @@ const POLICY: Record<Exclude<StorageKeyClass, 'unlisted'>, readonly string[]> = 
   transient: [
     'trakt-browser-auth-v1', 'companion-client-restore-v1',
     'companion-client-claim-v1', 'izumi-unlocked-profile-v1', 'izumi-reset-requested',
+    'airing-notification-schedule',
   ],
   device: [
     'izumi-active-profile-v1', 'watch-party-device-id-v1', 'nuvio-client-id-v1',

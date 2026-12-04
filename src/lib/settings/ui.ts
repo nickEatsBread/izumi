@@ -552,6 +552,12 @@ export const autoDownloadDelayMinutes = persisted<number>('auto-download-delay-m
 export const airingNotifications = persisted<boolean>('airing-notifications', false)
 export const airingNotificationLeadMinutes = persisted<number>('airing-notification-lead-minutes', 0)
 export const scheduledAiringNotificationIds = persisted<number[]>('scheduled-airing-notification-ids', [])
+/** By default the alerts cover titles played in izumi only. Each tracker list is opted into on its
+ *  own, so turning on alerts changes nothing until the viewer asks for a list. */
+export const airingNotificationWatchingList = persisted<boolean>('airing-notification-watching-list', false)
+export const airingNotificationPlanningList = persisted<boolean>('airing-notification-planning-list', false)
+/** AniList media ids the viewer muted, so one noisy title can be silenced without losing the rest. */
+export const airingNotificationMuted = persisted<Record<number, boolean>>('airing-notification-muted', {})
 
 export type ThemePreset = 'izumi' | 'midnight' | 'sakura' | 'ocean' | 'light' | 'system' | 'custom'
 export type MotionPreference = 'system' | 'reduce' | 'full'
