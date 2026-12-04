@@ -1,6 +1,7 @@
 export type HotkeyScope = 'Global' | 'Home' | 'Player'
 export type HotkeyId =
   | 'globalSearch'
+  | 'globalOpenFile'
   | 'homeNextCatalog'
   | 'homePreviousCatalog'
   | 'playerPlayPause'
@@ -43,6 +44,7 @@ export type HotkeyDefinition = {
 
 export const HOTKEYS: HotkeyDefinition[] = [
   { id: 'globalSearch', scope: 'Global', group: 'Navigation', label: 'Quick search', description: 'Open the quick-search overlay from anywhere.', defaultBinding: 'ctrl+k' },
+  { id: 'globalOpenFile', scope: 'Global', group: 'Navigation', label: 'Open a file or link', description: 'Play a video from this device, add subtitle or audio files, or stream a magnet link.', defaultBinding: 'ctrl+o' },
   { id: 'homeNextCatalog', scope: 'Home', group: 'Catalog platforms', label: 'Next platform', description: 'Switch to the next enabled catalog platform on Home.', defaultBinding: 'ctrl+Tab' },
   { id: 'homePreviousCatalog', scope: 'Home', group: 'Catalog platforms', label: 'Previous platform', description: 'Switch to the previous enabled catalog platform on Home.', defaultBinding: 'ctrl+shift+Tab' },
   { id: 'playerPlayPause', scope: 'Player', group: 'Playback', label: 'Play / pause', description: 'Toggle playback.', defaultBinding: 'Space' },
@@ -101,9 +103,10 @@ export function isModifierOnly(event: KeyboardEvent) {
 
 export function effectiveBinding(id: HotkeyId, overrides: Record<string, string>, macOS = false) {
   if (overrides[id]) return overrides[id]
-  // Command is the conventional application-shortcut modifier on macOS. Keep Ctrl+K as the
-  // Windows/Linux default and continue to honour an explicit user override on every platform.
+  // Command is the conventional application-shortcut modifier on macOS. Keep Ctrl+K and Ctrl+O as
+  // the Windows/Linux defaults and continue to honour an explicit user override on every platform.
   if (macOS && id === 'globalSearch') return 'meta+k'
+  if (macOS && id === 'globalOpenFile') return 'meta+o'
   return definitions[id].defaultBinding
 }
 

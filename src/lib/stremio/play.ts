@@ -4255,6 +4255,45 @@ export async function playRawUrl(url: string, label: string, onState: (s: PlaySt
   catch (e) { onState({ status: 'error', message: String(e) }) }
 }
 
+/** A torrent to stream that has no AniList Media: a magnet handed in from outside or dropped on
+ *  the window, or a .torrent file on this device. */
+export interface RawTorrentSource {
+  magnet?: string
+  torrentFile?: string
+  /** What the engine reported when it listed the torrent, so the player's P2P status matches it. */
+  infoHash?: string
+  /** The file to play, by the index a listing gave. Without it the engine picks the video. */
+  fileIndex?: number
+}
+
+/** Stream one file of a torrent from outside the catalog. With no file asked for, the engine picks
+ *  the video when the torrent holds one. Playback is the raw-URL path over the engine's local
+ *  stream, so nothing is tracked and Prev/Next stay inert. */
+export async function playRawTorrent(source: RawTorrentSource, label: string, onState: (s: PlayState) => void = noticeState) {
+  const magnet = source.magnet ?? ''
+  if (!source.torrentFile && !/^magnet:\?xt=urn:btih:(?:[a-z2-7]{32}|[a-f0-9]{40})(?:[&#]|$)/i.test(magnet)) {
+    return onState({ status: 'error', message: 'That is not a magnet link.' })
+  }
+  const startupId = nextDirectTorrentStartupId()
+  try {
+    const playback = await invoke<DirectTorrentPlayback>('torrent_playback_url', {
+      magnet, torrentFile: source.torrentFile ?? null, preferredFileIndex: source.fileIndex ?? null,
+      startupId, ...torrentEngineNetworkOptions(),
+    })
+    activateDirectTorrentPlayback(playback.playbackId)
+    const name = label || playback.filename || 'Torrent'
+    await playRawUrl(playback.url, name, onState)
+    // The raw path stores no release. Mark the stream so the player's P2P status and stop handling
+    // apply to it, as they do to a torrent picked for an episode.
+    const infoHash = source.infoHash ?? /urn:btih:([a-z2-7]{32}|[a-f0-9]{40})/i.exec(magnet)?.[1]?.toLowerCase() ?? null
+    nowPlayingStream.update((stream) => ({ ...stream, infoHash }))
+    void attachDirectTorrentSubtitles(playback.playbackId, playback.subtitles)
+  } catch (e) {
+    void cancelDirectTorrentStartup(startupId)
+    onState({ status: 'error', message: String(e) })
+  }
+}
+
 /** Play any episode of the playing series from inside the player (a theme's docked episode rail).
  *  Takes the Next button's route: the same release continues without the picker when a cached one
  *  exists, otherwise the picker opens for that episode. */

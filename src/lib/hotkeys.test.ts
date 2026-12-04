@@ -25,6 +25,15 @@ describe('hotkeys', () => {
     expect(effectiveBinding('globalSearch', { globalSearch: 'ctrl+k' }, true)).toBe('ctrl+k')
   })
 
+  it('opens a file or link with Ctrl+O, and Command+O on macOS', () => {
+    const controlO = { key: 'o', ctrlKey: true, shiftKey: false, altKey: false, metaKey: false } as KeyboardEvent
+    const commandO = { key: 'o', ctrlKey: false, shiftKey: false, altKey: false, metaKey: true } as KeyboardEvent
+    expect(findHotkey(controlO, {}, 'Global')).toBe('globalOpenFile')
+    expect(findHotkey(controlO, {}, 'Global', true)).toBeNull()
+    expect(findHotkey(commandO, {}, 'Global', true)).toBe('globalOpenFile')
+    expect(conflictingHotkey('globalOpenFile', 'ctrl+o', {})).toBeNull()
+  })
+
   it('uses Control+Tab in both directions on Home for Windows and macOS', () => {
     const next = { key: 'Tab', ctrlKey: true, shiftKey: false, altKey: false, metaKey: false } as KeyboardEvent
     const previous = { key: 'Tab', ctrlKey: true, shiftKey: true, altKey: false, metaKey: false } as KeyboardEvent
