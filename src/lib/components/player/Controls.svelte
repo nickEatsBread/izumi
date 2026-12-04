@@ -77,6 +77,11 @@
   import { trackLabel } from '$lib/player/track-label'
   import { providerBadge, candidateKey, isCandidateLoaded, subtitleErrorNotice, downloadArgs } from './online-subs'
   import { autoSyncSelectedSubtitle } from '$lib/player/subtitle-sync'
+  import { cancelSubtitleTranslation, defaultTranslationLanguage, findLanguage, isTranslatable, languageName, sameLanguage, subtitleTranslation, translateSubtitleTrack, TRANSLATION_LANGUAGES } from '$lib/player/subtitle-translation'
+  import { subtitleTranslationProvider, subtitleTranslationTarget } from '$lib/settings/ui'
+  import { playerLoadId } from '$lib/player/session'
+  import { m } from '$lib/paraglide/messages.js'
+  import ALargeSmall from '@lucide/svelte/icons/a-large-small'
   import { captureFromExtradata } from '$lib/player/ass-style-capture'
   import { savedSubtitleStyles, sessionSubtitleAdjustments, sessionSubtitleStyle, pickSessionSubtitleStyle, saveSubtitlePreset, saveSubtitleStyleFonts, subtitlePresetSourceName } from '$lib/settings/subtitle-presets'
   import { bingeSource } from '$lib/player/session'
@@ -732,7 +737,7 @@
   // category's list) with a Miller-column slide. `menuLevel`/`detailCat` drive the slide;
   // `rootH`/`detailH` are the measured column heights so the panel morphs to fit.
   let menuLevel = $state<'root' | 'detail'>('root')
-  let detailCat = $state<'audio' | 'subs' | 'server' | 'captions' | 'secondary' | 'dev' | 'online' | 'style' | 'chapters'>('audio')
+  let detailCat = $state<'audio' | 'subs' | 'server' | 'captions' | 'secondary' | 'dev' | 'online' | 'translate' | 'style' | 'chapters'>('audio')
 
   // Subtitle style presets: capture the active ASS track's fonting (mpv sub-ass-extradata) and
   // save it under the release group's name; picking a saved preset overrides styling for THIS
@@ -878,7 +883,7 @@
   // `curLabel` is what shows on the collapsed root row for each category (the active
   // track, or "Off"). `pickLeaf` sets the track then slides back to the root.
   const detailItems = $derived(detailCat === 'audio' ? audios : detailCat === 'captions' ? captions : subs)
-  const detailTitle = $derived(detailCat === 'audio' ? 'Audio' : detailCat === 'server' ? 'Server' : detailCat === 'captions' ? 'Closed captions' : detailCat === 'secondary' ? 'Secondary subtitles' : detailCat === 'dev' ? 'Dev tools' : detailCat === 'online' ? 'Online subtitles' : detailCat === 'style' ? 'Subtitle style' : detailCat === 'chapters' ? 'Chapters' : 'Subtitles')
+  const detailTitle = $derived(detailCat === 'audio' ? 'Audio' : detailCat === 'server' ? 'Server' : detailCat === 'captions' ? 'Closed captions' : detailCat === 'secondary' ? 'Secondary subtitles' : detailCat === 'dev' ? 'Dev tools' : detailCat === 'online' ? 'Online subtitles' : detailCat === 'translate' ? m.player_translation_title() : detailCat === 'style' ? 'Subtitle style' : detailCat === 'chapters' ? 'Chapters' : 'Subtitles')
   // Controls unmounts entirely when the bar is hidden (PlayerOverlay only mounts it while its
   // `controlsVisible` is true), so this only runs while the bar is actually on screen — one lookup
   // shared by the track-menu highlight below and the overlay label further down.
@@ -916,7 +921,7 @@
     const track = subs.find((item) => String(item.id) === secondaryId)
     return track ? label(track, subs) : 'Off'
   })
-  function openDetail(cat: 'audio' | 'subs' | 'server' | 'captions' | 'secondary' | 'dev' | 'online' | 'style' | 'chapters') {
+  function openDetail(cat: 'audio' | 'subs' | 'server' | 'captions' | 'secondary' | 'dev' | 'online' | 'translate' | 'style' | 'chapters') {
     detailCat = cat
     menuLevel = 'detail'
   }
@@ -974,6 +979,32 @@
       console.warn('add subtitle file failed', e)
       playerNotice.set('That subtitle file could not be loaded')
     }
+  }
+
+  // Translate subtitles. The job lives in $lib/player/subtitle-translation, not here: this
+  // component unmounts whenever the bar hides, and a translation outlasts that.
+  let translateSourceId = $state<number | null>(null)
+  const translateSources = $derived(subs.filter(isTranslatable))
+  const translateTarget = $derived(findLanguage($subtitleTranslationTarget) ?? defaultTranslationLanguage())
+  const translateSource = $derived(translateSources.find((t) => t.id === translateSourceId) ?? null)
+  // Before any language is picked, the one the interface is in is offered, and the track may be in
+  // it already: translating that would only cost the viewer a request for the same lines.
+  const translateSameLanguage = $derived(!!translateSource && sameLanguage(translateSource.lang, translateTarget.code))
+  const translation = $derived($subtitleTranslation.loadId === $playerLoadId
+    ? $subtitleTranslation
+    : { status: 'idle' as const, done: 0, total: 0, message: '', loadId: $playerLoadId })
+  function openTranslate() {
+    openDetail('translate')
+    // The track showing now is offered first; a choice outlives the menu.
+    if (!translateSources.some((t) => t.id === translateSourceId)) {
+      translateSourceId = (subs.find((t) => t.selected && isTranslatable(t)) ?? translateSources[0])?.id ?? null
+    }
+    if (!$subtitleTranslationTarget) $subtitleTranslationTarget = translateTarget.code
+  }
+  async function startTranslation() {
+    const track = translateSources.find((t) => t.id === translateSourceId) ?? translateSources[0]
+    if (!track) return
+    if (await translateSubtitleTrack(track, tracks, $subtitleTranslationTarget || translateTarget.code)) chosen()
   }
 
   // Episode switcher (Player buttons › Episodes, or the right-click menu).
@@ -1455,6 +1486,16 @@
                         </span>
                         <ChevronRight size={18} class="shrink-0 text-white/40" />
                       </button>
+                      <!-- Translate one of the file's subtitle tracks. Only with a service set up in Settings. -->
+                      {#if $subtitleTranslationProvider}
+                        <button data-part="player.menu.item" data-focusable class="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left transition hover:bg-white/10" onclick={openTranslate}>
+                          <span class="flex min-w-0 items-center gap-2">
+                            <ALargeSmall size={15} class="shrink-0 text-white/45" />
+                            <span class="block truncate text-white/80">{m.player_translation_title()}</span>
+                          </span>
+                          <ChevronRight size={18} class="shrink-0 text-white/40" />
+                        </button>
+                      {/if}
                       <button data-part="player.menu.item" data-focusable class="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left transition hover:bg-white/10" onclick={addSubtitleFile}>
                         <FileUp size={15} class="shrink-0 text-white/45" />
                         <span class="block truncate text-white/80">Subtitle file…</span>
@@ -1545,6 +1586,46 @@
                             {/each}
                           {:else}
                             <p class="px-3 py-2 text-white/40">No online subtitles found</p>
+                          {/if}
+                        </div>
+                      {:else if detailCat === 'translate'}
+                        <div class="max-h-[calc(7_*_var(--theme-player-menu-row-height)_+_4px)] overflow-y-auto">
+                          {#if translation.status === 'working'}
+                            <div class="space-y-2 px-3 py-2">
+                              <p class="text-white/80">{m.player_translation_translating({ language: languageName(translateTarget) })}</p>
+                              <p class="text-xs tabular-nums text-white/45">{translation.total ? m.player_translation_progress({ done: translation.done, total: translation.total }) : m.player_translation_reading()}</p>
+                              <div class="h-1 overflow-hidden rounded-full bg-white/15" role="progressbar" aria-label={m.player_translation_progress_label()} aria-valuemin="0" aria-valuemax={translation.total} aria-valuenow={translation.done}>
+                                <div class="h-full rounded-full bg-primary transition-[width] duration-200" style:width={`${translation.total ? Math.round(100 * translation.done / translation.total) : 0}%`}></div>
+                              </div>
+                              <button data-part="player.menu.item" data-focusable class="flex w-full items-center rounded-lg px-3 py-2 text-left text-white/70 transition hover:bg-white/10" onclick={cancelSubtitleTranslation}>{m.player_translation_cancel()}</button>
+                            </div>
+                          {:else}
+                            <label class="mb-1 flex items-center justify-between gap-2 rounded-lg bg-white/10 px-3 py-1.5 text-xs text-white/60">
+                              <span class="shrink-0">{m.player_translation_from()}</span>
+                              <select data-focusable bind:value={translateSourceId} aria-label={m.player_translation_source_label()} class="max-w-48 rounded-lg bg-white/10 px-2 py-1.5 text-xs text-white">
+                                {#each translateSources as t (t.id)}
+                                  <option value={t.id}>{label(t, translateSources)}</option>
+                                {/each}
+                              </select>
+                            </label>
+                            <label class="mb-1 flex items-center justify-between gap-2 rounded-lg bg-white/10 px-3 py-1.5 text-xs text-white/60">
+                              <span class="shrink-0">{m.player_translation_to()}</span>
+                              <select data-focusable bind:value={$subtitleTranslationTarget} aria-label={m.player_translation_target_label()} class="max-w-48 rounded-lg bg-white/10 px-2 py-1.5 text-xs text-white">
+                                {#each TRANSLATION_LANGUAGES as language (language.code)}
+                                  <option value={language.code}>{languageName(language)}</option>
+                                {/each}
+                              </select>
+                            </label>
+                            {#if translateSameLanguage}
+                              <p class="px-3 py-2 text-xs text-white/55">{m.player_translation_same_language({ language: languageName(translateTarget) })}</p>
+                            {/if}
+                            {#if translation.message}<p class="px-3 py-2 text-xs text-white/55">{translation.message}</p>{/if}
+                            {#if !translateSources.length}
+                              <p class="px-3 py-2 text-white/40">{m.player_translation_no_tracks()}</p>
+                            {/if}
+                            <button data-part="player.menu.item" data-focusable disabled={!translateSources.length} onclick={startTranslation} class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-primary transition hover:bg-white/10 disabled:opacity-40 disabled:hover:bg-transparent">
+                              <span class="truncate">{m.player_translation_start()}</span>
+                            </button>
                           {/if}
                         </div>
                       {:else if detailCat === 'style'}

@@ -514,6 +514,23 @@ export const subDlApiKey = persisted<string>('subdl-api-key', '')
 /** Jimaku API key (bring-your-own; every endpoint is authenticated). Secret. */
 export const jimakuApiKey = persisted<string>('jimaku-api-key', '')
 
+// --- Subtitle translation (the player's "Translate subtitles" menu) ---
+/** Which service translates a subtitle track. Empty: the menu is not shown. */
+export type SubtitleTranslationProvider = '' | 'openai' | 'deepl' | 'google'
+export const subtitleTranslationProvider = persisted<SubtitleTranslationProvider>('subtitle-translation-provider', '')
+/** OpenAI-compatible: base address of the API. The default is a local Ollama server. */
+export const subtitleTranslationEndpoint = persisted<string>('subtitle-translation-endpoint', 'http://127.0.0.1:11434/v1')
+/** OpenAI-compatible: the model's name. A server with one model loaded takes none. */
+export const subtitleTranslationModel = persisted<string>('subtitle-translation-model', '')
+/** The language the player's menu offers first. */
+export const subtitleTranslationTarget = persisted<string>('subtitle-translation-target', '')
+/** OpenAI-compatible API key (optional: a local server needs none). Secret. */
+export const subtitleTranslationOpenAiKey = persisted<string>('subtitle-translation-openai-key', '')
+/** DeepL API key (bring-your-own; free and Pro). Secret. */
+export const subtitleTranslationDeepLKey = persisted<string>('subtitle-translation-deepl-key', '')
+/** Google Cloud Translation API key (bring-your-own). Secret. */
+export const subtitleTranslationGoogleKey = persisted<string>('subtitle-translation-google-key', '')
+
 /** The subtitle providers that can actually run: OpenSubtitles is always searchable (embedded
  *  Api-Key); SubDL and Jimaku need a key even to search, so they're dropped when the key is empty. */
 export const enabledSubtitleProviders = derived(

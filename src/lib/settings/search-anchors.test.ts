@@ -41,7 +41,7 @@ const DYNAMIC_KEYS: Array<{ file: string; idsFile?: string; template: string; id
     file: routeFile('/app/settings/accounts'),
     idsFile: resolve(LIB, 'settings/keys-hub.ts'),
     template: 'settingKey={`key-${entry.id}`}',
-    ids: ['tmdb', 'omdb', 'opensubtitles', 'subdl', 'jimaku', 'debrid'],
+    ids: ['tmdb', 'omdb', 'opensubtitles', 'subdl', 'jimaku', 'debrid', 'translation'],
     key: (id) => `key-${id}`,
   },
 ]
@@ -70,7 +70,7 @@ const SETTINGS_PAGES = [
 // to each key's own editor, which has its own hit.
 const UNINDEXED_KEYS = new Set([
   'catalog-platform-anilist', 'catalog-platform-kitsu', 'catalog-platform-stremio',
-  'key-tmdb', 'key-omdb', 'key-opensubtitles', 'key-subdl', 'key-jimaku', 'key-debrid',
+  'key-tmdb', 'key-omdb', 'key-opensubtitles', 'key-subdl', 'key-jimaku', 'key-debrid', 'key-translation',
 ])
 
 describe('settings search anchors', () => {
