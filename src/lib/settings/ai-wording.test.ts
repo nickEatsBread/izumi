@@ -23,6 +23,8 @@ describe('saying why the model could not be asked', () => {
 
   it('passes on what the service said, or its status, and neither when it said nothing readable', () => {
     expect(said('rate')).toContain('slow down')
+    // A viewer whose plan is being refused needs the service's own sentence to know which account it is about.
+    expect(said('quota', { detail: 'Not enough credit left on this key.' })).toBe('The account has no quota left for this. The service says: "Not enough credit left on this key."')
     expect(said('response', { detail: 'model not found' })).toBe('The service refused: model not found')
     expect(said('response', { status: 503 })).toBe('The service answered with HTTP 503.')
     expect(said('response')).toBe('The service sent something izumi could not read.')

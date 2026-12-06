@@ -52,12 +52,18 @@ export function serviceDetail(body: string | undefined): string | undefined {
   }
 }
 
+/** What a service says with a 429 when the account has nothing left to spend rather than a pause to
+ *  keep: a spent balance, a missing plan, a bill to pay. No wait brings that back. */
+const NOTHING_TO_SPEND = /balance|resource package|billing|credit/i
+
 /** A service's answer to a request it refused. The statuses are the ones the three formats share. */
 export function serviceError(reply: Reply): AiError {
   const said = { status: reply.status, detail: serviceDetail(reply.body) }
   if (reply.status === 401 || reply.status === 403) return new AiError('auth', `The service answered HTTP ${reply.status}`, said)
   if (reply.status === 402 || reply.status === 456) return new AiError('quota', `The service answered HTTP ${reply.status}`, said)
   if (reply.status === 429) {
+    // Some services answer a spent balance or a missing plan with the status of a pause.
+    if (said.detail && NOTHING_TO_SPEND.test(said.detail)) return new AiError('quota', 'The service answered HTTP 429', said)
     const seconds = Number(reply.headers?.['retry-after'])
     return new AiError('rate', 'The service answered HTTP 429', { ...said, retryAfterMs: Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined })
   }
