@@ -166,6 +166,8 @@ export const nowPlayingStream = writable<{
   skip?: import('$lib/stremio/aniskip').Segment[]
   /** The episode's age rating as its source gives it (`Stream.__rating`). */
   rating?: import('$lib/stremio/parse').StreamRating
+  /** The episode's own comments as its source gives them (`Stream.__comments`), for the discussion panel. */
+  comments?: import('$lib/stremio/parse').StreamComments
 }>({ url: '', headers: {}, infoHash: null })
 
 /** Source candidates retained after the picker closes. The playback watchdog uses this exact

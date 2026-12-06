@@ -12,11 +12,15 @@
   import Minimize2 from '@lucide/svelte/icons/minimize-2'
   import ExternalLink from '@lucide/svelte/icons/external-link'
   import ArrowBigUp from '@lucide/svelte/icons/arrow-big-up'
-  import { nowPlayingMedia, commentsOpen, gameMode, fullscreen } from '$lib/player/session'
+  import { nowPlayingMedia, nowPlayingStream, commentsOpen, gameMode, fullscreen } from '$lib/player/session'
   import { isAndroid } from '$lib/platform'
   import { fetchDiscussion, defaultDiscussionPlatform, discussionExpanded, type DiscussionThread, type DiscussionComment, type ScriptEmbed } from '$lib/comments'
   import { loadDiscussAnimeEmbedTheme } from '$lib/comments/embed-theme'
   import { embedResizeHeight, mobileEmbedSrc } from '$lib/comments/mobile'
+  import { agreedEmbedOrigins, agreeToEmbed, embedAgreed, embedOrigin, isDisqusEmbed } from '$lib/comments/embed'
+  import { ownThread, withOwnComments } from '$lib/comments/own'
+  import { OWN_COMMENTS_ID } from '$lib/comments/source'
+  import { m } from '$lib/paraglide/messages.js'
   import { warnBeforeThirdPartyLogin } from '$lib/deck/keyboard-warning'
   import { restoreGmTouchAfterTransition } from '$lib/player/gm-touch-watchdog'
 
@@ -28,9 +32,12 @@
   // `tiles`: the reactions strip as big tiles (default: with `expand`). The column beside a side
   // rail keeps the compact chips of the fixed panel it replaces: same width, same place.
   let { inline = false, expand = false, tiles }: { inline?: boolean; expand?: boolean; tiles?: boolean } = $props()
-  let threads = $state<DiscussionThread[]>([])
+  // The usual threads, found for the title and episode. The list the panel shows is `threads` below:
+  // these, behind the comments the playing stream's own source brings with it.
+  let fetched = $state<DiscussionThread[]>([])
   let loading = $state(false)
-  let filter = $state('All')
+  // The tab the viewer picked. Empty until then, so `active` below follows wherever the panel opens.
+  let filter = $state('')
   let tacReload = $state(0)
   let tacReady = $state(false)
   let tacVerifying = $state(false)
@@ -73,16 +80,12 @@
     if (key === loadedKey) return
     loadedKey = key
     loading = true
-    filter = 'All'
+    filter = ''
     embedEverShown = false
     const applyThreads = (t: DiscussionThread[]) => {
       if (key !== loadedKey) return
-      threads = t
+      fetched = t
       loading = false
-      // Open on the preferred source if it's present (else the aggregated 'All' list).
-      const want = $defaultDiscussionPlatform
-      const lbl = want !== 'auto' ? platLabel(want) : 'All'
-      filter = lbl !== 'All' && t.some((x) => x.source === lbl) ? lbl : 'All'
     }
     fetchDiscussion(np.media, np.episode, applyThreads).then(applyThreads)
   })
@@ -90,13 +93,42 @@
   // SDK platform slug → the badge/filter label (mirrors comments/index.ts).
   const platLabel = (p: string) => p === 'anilist' ? 'AniList' : p === 'mal' ? 'MAL' : p === 'youtube' ? 'YouTube' : p === 'animecommunity' ? 'Anime Community' : p === 'forum' ? 'Disqus' : p.charAt(0).toUpperCase() + p.slice(1)
 
+  // The stream's own comments come with the stream that is playing, so they are here the moment it
+  // is and follow a change of source; `nowPlayingStream` is replaced on every load.
+  const own = $derived(ownThread($nowPlayingStream?.comments))
+  const threads = $derived(withOwnComments($nowPlayingStream?.comments, fetched))
   const sources = $derived([...new Set(threads.map((t) => t.source))])
   const sourceTabs = $derived(['All', ...sources])
-  const shown = $derived(filter === 'All' ? threads : threads.filter((t) => t.source === filter))
+  // The tab in view: the one the viewer picked, else where the panel opens — the stream's own
+  // comments when it has them, else the preferred platform when it is among the threads, else the
+  // list of all of them. Derived rather than stored: the stream's own comments and the usual threads
+  // arrive apart, and whichever lands has to be able to decide it.
+  const active = $derived.by(() => {
+    // 'All' is a pick too (the way out of the question about a frame); the rest name a thread's source.
+    if (filter === 'All' || (filter && sources.includes(filter))) return filter
+    if (own) return own.source
+    const want = $defaultDiscussionPlatform
+    const lbl = want !== 'auto' ? platLabel(want) : 'All'
+    return lbl !== 'All' && threads.some((x) => x.source === lbl) ? lbl : 'All'
+  })
+  const ownActive = $derived(!!own && active === own.source)
+  // Only the usual threads are ever waited for: the stream's own comments are shown at once.
+  const settling = $derived(loading && !ownActive)
+  const shown = $derived(active === 'All' ? threads : threads.filter((t) => t.source === active))
+  // Where the threads list (and the question about a frame, in its place) sits: the panel's own
+  // scroller when docked, or the page's flow when expanded.
+  const listClass = $derived(expand ? 'px-3 py-3' : 'flex-1 touch-pan-y overflow-y-auto overscroll-contain px-3 py-3')
   // The episode's embeddable thread (Disqus/forum/TAC), independent of the selected tab — the iframe
   // mounts once and is only *shown* when its source tab is selected (see embedActive below).
   const embedThread = $derived(threads.find((t) => t.embedUrl || t.scriptEmbed))
   const embedUrl = $derived(embedThread?.embedUrl)
+  // The frame shows the stream's own comments when its source brings a page for them. That page is
+  // the site's own content, so it loads from its origin once the viewer has agreed to that origin
+  // (comments/embed.ts); until then its place holds the question, and nothing is requested from it.
+  // Known by the id every such thread carries, not by the object: the list builds its own copy.
+  const embedIsOwn = $derived(embedThread?.id === OWN_COMMENTS_ID)
+  const embedNeedsOk = $derived(embedIsOwn && !embedAgreed($agreedEmbedOrigins, embedUrl))
+  const embedFrom = $derived(embedOrigin(embedUrl) ?? '')
   const ep = $derived($nowPlayingMedia?.episode)
   const TAC_ORIGIN = 'https://theanimecommunity.com'
   const TAC_WIDGET = `${TAC_ORIGIN}/embed-widget`
@@ -118,20 +150,19 @@
   // we point the iframe at our own same-origin loader page (static/disqus-embed.html), which runs
   // embed.js in a REAL document with no-referrer so Disqus mounts the comments. A real `forum`
   // embed_url is already a normal page → embed its URL directly. See static/disqus-embed.html.
-  const isDisqusInner = (u?: string) => {
-    if (!u) return false
-    try { const x = new URL(u); return x.hostname === 'disqus.com' && x.pathname.startsWith('/embed/comments') }
-    catch { return false }
-  }
+  const isDisqusInner = isDisqusEmbed
   const isDiscussAnimeEmbed = (u?: string) => {
     if (!u) return false
     try { const x = new URL(u); return x.hostname === 'discussanime.moe' && x.pathname.startsWith('/embed/') }
     catch { return false }
   }
-  function disqusEmbedSrc(embed: string): string {
+  // `plain` leaves out the loader's reactions strip, which belongs to one forum: the stream's own
+  // comments are another site's.
+  function disqusEmbedSrc(embed: string, plain = false): string {
     const q = new URL(embed).searchParams
     const out = new URLSearchParams()
     for (const k of ['f', 't_i', 't_u', 't_t']) { const v = q.get(k); if (v != null) out.set(k, v) }
+    if (plain) out.set('izumi_plain', '1')
     return `/disqus-embed.html?${out.toString()}`
   }
   // A script embed (TAC) has no iframe URL — the SDK hands a scriptEmbed descriptor. Point the iframe
@@ -146,15 +177,15 @@
   const embedSrc = $derived(
     embedThread?.scriptEmbed ? (directTacEmbed ? tacWidgetSrc : scriptEmbedSrc(embedThread.scriptEmbed))
       : !embedUrl ? undefined
-        : isDisqusInner(embedUrl) ? (expand ? mobileEmbedSrc(disqusEmbedSrc(embedUrl)) : disqusEmbedSrc(embedUrl))
+        : isDisqusInner(embedUrl) ? (expand ? mobileEmbedSrc(disqusEmbedSrc(embedUrl, embedIsOwn)) : disqusEmbedSrc(embedUrl, embedIsOwn))
           : embedUrl,
   )
   const archiveEmbed = $derived(isDiscussAnimeEmbed(embedUrl))
   // Visible only while its source tab is selected; mounted from the moment the thread list arrives so
   // URL embeds pre-boot in the background and the tab is warm on first click. Script embeds (TAC) wait
   // for first selection instead — loading TAC can kick off interactive Cloudflare verification.
-  const embedActive = $derived(!loading && !!embedSrc && filter !== 'All' && embedThread?.source === filter)
-  const embedMounted = $derived(!!embedSrc && (!embedThread?.scriptEmbed || embedEverShown))
+  const embedActive = $derived(!settling && !!embedSrc && active !== 'All' && embedThread?.source === active)
+  const embedMounted = $derived(!!embedSrc && !embedNeedsOk && (!embedThread?.scriptEmbed || embedEverShown))
   $effect(() => { if (embedActive) embedEverShown = true })
   $effect(() => { if (archiveEmbed && embedMounted) void loadDiscussAnimeEmbedTheme() })
   // Reaction bridge: the Disqus loader page (same-origin) can't post reactions itself (CORS blocks
@@ -358,6 +389,9 @@
       }
       if (e.origin !== location.origin) return
       if (!m || !m.base || !m.identifier) return
+      // Reactions are one forum's, asked for by its loader. The stream's own comments are another
+      // site's: their loader is plain and never asks, and a message that says it does is not answered.
+      if (embedIsOwn) return
       if (m.type === 'izumi-reaction-state') void handleReactionState(m.base, m.identifier)
       else if (m.type === 'izumi-react') void handleReact(m.base, m.identifier, m.key ?? null)
     }
@@ -397,7 +431,7 @@
       const dir = (event as CustomEvent<'up' | 'down' | 'left' | 'right'>).detail
       if (dir === 'left' || dir === 'right') {
         if (sourceTabs.length < 2) return
-        const current = Math.max(0, sourceTabs.indexOf(filter))
+        const current = Math.max(0, sourceTabs.indexOf(active))
         selectSource(sourceTabs[(current + (dir === 'right' ? 1 : -1) + sourceTabs.length) % sourceTabs.length])
         return
       }
@@ -490,12 +524,12 @@
     </div>
   </header>
 
-  {#if !loading && sources.length > 1}
+  {#if !settling && sources.length > 1}
     <div data-part="comments.tabs" class="flex flex-wrap gap-1.5 border-b border-white/10 px-3 py-2">
       {#each sourceTabs as s (s)}
-        <button data-part="comments.tab" data-active={filter === s || undefined} data-focusable onclick={() => selectSource(s)}
+        <button data-part="comments.tab" data-active={active === s || undefined} data-focusable onclick={() => selectSource(s)}
                 class="rounded-full px-2.5 py-0.5 text-xs font-bold transition-colors
-                  {filter === s ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground hover:text-foreground'}">{s}</button>
+                  {active === s ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground hover:text-foreground'}">{s}</button>
       {/each}
     </div>
   {/if}
@@ -541,9 +575,25 @@
       {/if}
     {/if}
   {/if}
+  {#if embedActive && embedNeedsOk}
+    <!-- The frame of the stream's own comments waits here for the viewer's OK to its origin. It is
+         not in the page until then, so nothing has been asked of that site. -->
+    <div class={listClass}>
+      <div class="rounded-lg bg-secondary/60 p-3" data-part="comments.embedAsk">
+        <h3 class="text-sm font-bold leading-snug">{m.comments_embed_ask({ origin: embedFrom })}</h3>
+        <p class="mt-1 text-xs text-muted-foreground">{m.comments_embed_ask_body()}</p>
+        <div class="mt-3 flex flex-wrap gap-2">
+          <button data-focusable onclick={() => agreeToEmbed(embedUrl!)}
+                  class="rounded-md bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground">{m.comments_embed_allow()}</button>
+          <button data-focusable onclick={() => (filter = 'All')}
+                  class="rounded-md bg-secondary px-3 py-1.5 text-xs font-bold hover:bg-accent">{m.comments_embed_decline()}</button>
+        </div>
+      </div>
+    </div>
+  {/if}
   {#if !embedActive}
-    <div bind:this={listScroller} class={expand ? 'px-3 py-3' : 'flex-1 touch-pan-y overflow-y-auto overscroll-contain px-3 py-3'}>
-      {#if loading}
+    <div bind:this={listScroller} class={listClass}>
+      {#if settling}
         <!-- Keep the Deck placeholder static (sweep paused) so initial network work gets the compositor budget. -->
         <div class:deferred-skeleton={$gameMode}>{#each Array.from({ length: 5 }) as _}<div class="skeloader mb-2 h-20 rounded-lg"></div>{/each}</div>
       {:else if !shown.length}

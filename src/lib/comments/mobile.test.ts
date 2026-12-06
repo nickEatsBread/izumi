@@ -24,6 +24,31 @@ describe('preferredMobileDiscussion', () => {
   it('returns nothing when neither source has renderable comments', () => {
     expect(preferredMobileDiscussion([thread('Reddit'), thread('AniList')])).toBeNull()
   })
+
+  const disqus = thread('Disqus', { embedUrl: 'https://disqus.com/embed/comments/?f=anime&t_i=ep-1' })
+  const reddit = thread('Reddit', { comments: [{ id: '1', source: 'Reddit', body: 'Hi' }] })
+
+  it('prefers the playing stream own comments over both', () => {
+    const own = thread('Example', { comments: [{ id: '1', source: 'Example', body: 'Hi' }] })
+    expect(preferredMobileDiscussion([disqus, reddit], own)).toEqual({ kind: 'own', thread: own })
+  })
+
+  it('shows the stream own Disqus comments through the loader, without the reactions strip', () => {
+    const own = thread('Example', { embedUrl: 'https://disqus.com/embed/comments/?f=other&t_i=4&t_t=Episode' })
+    const result = preferredMobileDiscussion([], own)
+    expect(result?.kind).toBe('disqus')
+    expect(result?.kind === 'disqus' ? result.embedSrc : '').toBe('/disqus-embed.html?f=other&t_i=4&t_t=Episode&izumi_expand=1&izumi_plain=1')
+  })
+
+  it('frames a page of the stream own source as it is', () => {
+    const own = thread('Example', { embedUrl: 'https://watch.example.com/embed/comments/4' })
+    expect(preferredMobileDiscussion([], own)).toEqual({ kind: 'embed', thread: own, embedSrc: 'https://watch.example.com/embed/comments/4' })
+  })
+
+  it('ignores the stream own comments when they hold nothing to show', () => {
+    expect(preferredMobileDiscussion([disqus, reddit], thread('Example'))?.kind).toBe('disqus')
+    expect(preferredMobileDiscussion([], thread('Example'))).toBeNull()
+  })
 })
 
 describe('discussionBrowserUrl', () => {
@@ -112,6 +137,13 @@ describe('mobileEmbedSrc', () => {
   it('enables expanded scrolling for an existing local loader URL', () => {
     expect(mobileEmbedSrc('/disqus-embed.html?f=anime&t_i=ep-1'))
       .toBe('/disqus-embed.html?f=anime&t_i=ep-1&izumi_expand=1')
+  })
+
+  it('asks the loader for a plain thread, for comments that are not the one forum own', () => {
+    expect(mobileEmbedSrc('https://disqus.com/embed/comments/?f=other&t_i=4', true))
+      .toBe('/disqus-embed.html?f=other&t_i=4&izumi_expand=1&izumi_plain=1')
+    expect(mobileEmbedSrc('/disqus-embed.html?f=other&t_i=4', true))
+      .toBe('/disqus-embed.html?f=other&t_i=4&izumi_expand=1&izumi_plain=1')
   })
 
   it('leaves a DiscussAnime archive URL for the official theme bridge', () => {
