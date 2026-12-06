@@ -11,6 +11,9 @@ import type { DiscussionThread, DiscussionComment } from './types'
 
 export type { DiscussionThread, DiscussionComment, ScriptEmbed } from './types'
 export { commentsBackendUrl, defaultDiscussionPlatform, discussionExpanded } from './config'
+// In its own file: plugins/comments.ts keys what it asks by the same discussion, without the SDK.
+import { discussionKey } from './key'
+export { discussionKey }
 
 // The discussion aggregation (map id+episode → per-platform threads + comments across Reddit / AniList
 // / MAL / YouTube) is provided by the headless SDK. izumi supplies only the pieces the SDK
@@ -95,15 +98,6 @@ function makeClient(): DiscussionClient {
     getToken: (p) => (p === 'anilist' ? get(anilistToken) || undefined : undefined),
   })
 }
-
-/**
- * Identity of the DISCUSSION, not of the object that carried it. `nowPlaying`/`nowPlayingMedia` are
- * replaced wholesale on every source change — "Change source", and above all the recovery watchdog
- * cycling through releases that fail to start — and Svelte 5 props are lazy getters, so every
- * consumer effect re-runs on each of those. Keyed on ids + episode, a re-run is a cache hit.
- */
-export const discussionKey = (media: Media, episode: number | null | undefined) =>
-  `${media.id}:${media.idMal ?? ''}:${episode ?? ''}`
 
 // The aggregation is a fan-out (Reddit search + AniList + MAL + YouTube + the configured mapper), so
 // re-issuing it for an episode whose comments cannot have changed is pure rate-limit burn. The entry

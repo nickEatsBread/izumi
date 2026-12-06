@@ -9,7 +9,8 @@ const host = readFileSync(new URL('./host.ts', import.meta.url), 'utf8').replace
 
 describe('a plugin asking the AI model (Plugin API 4)', () => {
   it('is a permission of its own, said plainly on the install page', () => {
-    expect(PLUGIN_API).toBe(4)
+    // API 5 came after it (plugins/comments.ts); the AI calls are as they were.
+    expect(PLUGIN_API).toBe(5)
     expect(PLUGIN_SCOPES).toContain('ai')
     expect(SCOPE_TEXT.ai).toBe('Ask the AI model you have set up a question, on your key')
   })

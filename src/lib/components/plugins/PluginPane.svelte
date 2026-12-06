@@ -87,7 +87,12 @@
         <p><strong>Internet:</strong> {[...network.domains, ...(network.fromSetting ? ['the address you enter in its settings'] : [])].join(', ')}</p>
         <p class="muted">Why: {network.reason}</p>
       {/if}
-      <p class="muted">It runs in a sandbox with no access to your accounts, sources or files.</p>
+      <!-- A plugin told the source (Plugin API 5) does see one, so the line below may not say it sees none. -->
+      {#if manifest.permissions.scopes.includes('comments.source')}
+        <p class="muted">It runs in a sandbox with no access to your accounts or files. It learns a source only while you have the discussion open.</p>
+      {:else}
+        <p class="muted">It runs in a sandbox with no access to your accounts, sources or files.</p>
+      {/if}
     {:else}
       <p class="muted">{busy ? 'Checking the plugin…' : 'Its permissions show once the plugin is checked.'}</p>
     {/if}

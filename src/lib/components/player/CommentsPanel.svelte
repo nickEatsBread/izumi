@@ -14,7 +14,9 @@
   import ArrowBigUp from '@lucide/svelte/icons/arrow-big-up'
   import { nowPlayingMedia, nowPlayingStream, commentsOpen, gameMode, fullscreen } from '$lib/player/session'
   import { isAndroid } from '$lib/platform'
-  import { fetchDiscussion, defaultDiscussionPlatform, discussionExpanded, type DiscussionThread, type DiscussionComment, type ScriptEmbed } from '$lib/comments'
+  import { fetchDiscussion, defaultDiscussionPlatform, discussionExpanded, discussionKey, type DiscussionThread, type DiscussionComment, type ScriptEmbed } from '$lib/comments'
+  import { askPluginComments } from '$lib/plugins/host'
+  import { pluginComments, pluginThreads, sourceKey } from '$lib/plugins/comments'
   import { loadDiscussAnimeEmbedTheme } from '$lib/comments/embed-theme'
   import { embedResizeHeight, mobileEmbedSrc } from '$lib/comments/mobile'
   import { agreedEmbedOrigins, agreeToEmbed, embedAgreed, embedOrigin, isDisqusEmbed } from '$lib/comments/embed'
@@ -90,13 +92,36 @@
     fetchDiscussion(np.media, np.episode, applyThreads).then(applyThreads)
   })
 
+  // Plugins that bring comments (Plugin API 5) are asked when the discussion is looked for, and again
+  // when the playing stream's source changes under an open panel: their answer can depend on it. A
+  // latch like `loadedKey`: nothing asks a plugin twice for one discussion and source, and a closed
+  // panel asks nothing at all.
+  let askedFor = ''
+  $effect(() => {
+    if (!inline && !$commentsOpen) return
+    const np = $nowPlayingMedia
+    if (!np) return
+    const source = $nowPlayingStream?.source
+    const asking = `${discussionKey(np.media, np.episode)}|${sourceKey(source)}`
+    if (asking === askedFor) return
+    askedFor = asking
+    askPluginComments(np.media, np.episode, source)
+  })
+
   // SDK platform slug → the badge/filter label (mirrors comments/index.ts).
   const platLabel = (p: string) => p === 'anilist' ? 'AniList' : p === 'mal' ? 'MAL' : p === 'youtube' ? 'YouTube' : p === 'animecommunity' ? 'Anime Community' : p === 'forum' ? 'Disqus' : p.charAt(0).toUpperCase() + p.slice(1)
 
   // The stream's own comments come with the stream that is playing, so they are here the moment it
-  // is and follow a change of source; `nowPlayingStream` is replaced on every load.
-  const own = $derived(ownThread($nowPlayingStream?.comments))
-  const threads = $derived(withOwnComments($nowPlayingStream?.comments, fetched))
+  // is and follow a change of source; `nowPlayingStream` is replaced on every load. A plugin that
+  // brings comments can stand in for a source that brings none (plugins/comments.ts): the first
+  // thread it marks as the stream's own is shown as those, and its other threads follow them.
+  const fromPlugins = $derived.by(() => {
+    const np = $nowPlayingMedia
+    return np ? pluginThreads($pluginComments[discussionKey(np.media, np.episode)], $nowPlayingStream?.source, !!$nowPlayingStream?.comments) : undefined
+  })
+  const ownComments = $derived($nowPlayingStream?.comments ?? fromPlugins?.own)
+  const own = $derived(ownThread(ownComments))
+  const threads = $derived(withOwnComments(ownComments, [...(fromPlugins?.extra ?? []).flatMap((comments) => ownThread(comments) ?? []), ...fetched]))
   const sources = $derived([...new Set(threads.map((t) => t.source))])
   const sourceTabs = $derived(['All', ...sources])
   // The tab in view: the one the viewer picked, else where the panel opens — the stream's own

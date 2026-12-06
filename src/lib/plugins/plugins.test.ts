@@ -67,6 +67,23 @@ describe('plugin manifest', () => {
     expect(grantText(manifest)).not.toBe(grantText(without))
   })
 
+  it('takes API 5 comments with the comments permission and a label, and the source only on top of it', () => {
+    const scopes = ['network', 'comments', 'comments.source']
+    const network = { domains: ['watch.example'], reason: 'Reads the episode page.' }
+    const brings = { ...example(), pluginApi: 5, panel: undefined, permissions: { scopes, network }, settings: [] }
+    const manifest = parseManifest({ ...brings, comments: { label: 'Example' } })
+    expect(manifest.comments).toEqual({ label: 'Example' })
+    // The label is the thread's tab: it comes with the permission, and it is short.
+    expect(() => parseManifest(brings)).toThrow('The "comments" permission needs comments.label')
+    expect(() => parseManifest({ ...brings, comments: { label: '' } })).toThrow('comments.label')
+    expect(() => parseManifest({ ...brings, comments: { label: 'x'.repeat(41) } })).toThrow('comments.label')
+    expect(() => parseManifest({ ...brings, comments: { label: 'Example' }, permissions: { scopes: [] } })).toThrow('"comments" permission')
+    expect(() => parseManifest({ ...brings, permissions: { scopes: ['comments.source'] } })).toThrow('needs "comments"')
+    // Being told the source is a change the viewer is asked about again.
+    const untold = parseManifest({ ...brings, permissions: { scopes: ['comments'] }, comments: { label: 'Example' } })
+    expect(grantText(manifest)).not.toBe(grantText(untold))
+  })
+
   it('hashes the grant independently of order, so only a real permission change asks again', () => {
     const a = parseManifest(example())
     const b = parseManifest({ ...example(), permissions: { ...example().permissions, scopes: [...example().permissions.scopes].reverse() } })

@@ -10,6 +10,9 @@ import { cleanText, parseSubtitle, subtitleText, type SubtitleCue, type Syncable
 import { checkPluginUrl } from './network'
 import { pluginAiError, pluginQuestion } from './ai'
 import { cleanCards, type PluginCardState } from './card'
+import { beginComments, commentsAsk, forgetPluginComments, takeCommentsAnswer } from './comments'
+import type { CommentsSource } from '$lib/comments/source'
+import type { Media } from '$lib/anilist/types'
 import type { PluginScope } from './manifest'
 import {
   installedPlugins, loadPluginCode, pluginSettingValues, pluginStorage, pluginsEnabled, readSecrets, setPluginSecret, writePluginStorage,
@@ -284,6 +287,15 @@ async function handleCall(entry: Live, method: string, args: unknown[]): Promise
       })
       return null
     }
+    // The discussion threads a plugin brings (Plugin API 5). Checked as everything a plugin sends is;
+    // what was left out goes to its log, where its author sees why.
+    case 'ui.setComments': {
+      need(plugin, 'comments')
+      const taken = takeCommentsAnswer(id, plugin.manifest, args[0], args[1])
+      if (taken === null) pluginLog(id, 'warn', 'ui.setComments: that request is closed (answered already, asked again, or too late)')
+      else for (const line of taken) pluginLog(id, 'warn', `ui.setComments: ${line}`)
+      return null
+    }
     case 'log':
       pluginLog(id, String(args[0]), String(args[1] ?? ''))
       return null
@@ -292,9 +304,25 @@ async function handleCall(entry: Live, method: string, args: unknown[]): Promise
   }
 }
 
-/** Sends a plugin one of its events (`prompt`, `select`). */
+/** Sends a plugin one of its events (`prompt`, `select`, `account`, `comments`). */
 export function sendPluginEvent(id: string, name: string, payload: unknown) {
   live.get(id)?.port.postMessage({ type: 'event', name, payload })
+}
+
+/** Asks every running plugin that brings comments for an episode's discussion (Plugin API 5): when
+ *  the viewer opens the discussion, the moment the usual threads are looked for, and again when the
+ *  playing stream's source changes under it, since a plugin's answer can depend on that. Nothing is
+ *  asked of a plugin that answered for this discussion lately (plugins/comments.ts). */
+export function askPluginComments(media: Media, episode: number | null | undefined, source?: CommentsSource): void {
+  // A search box release is named by its raw file name; that must not reach a plugin either.
+  if (media.release) return
+  const plugins = get(installedPlugins).filter((p) => p.enabled && p.manifest.permissions.scopes.includes('comments') && live.has(p.manifest.id))
+  if (!plugins.length) return
+  const request = crypto.randomUUID()
+  const asked = beginComments(media, episode, source, plugins.map((p) => ({ id: p.manifest.id, seesSource: p.manifest.permissions.scopes.includes('comments.source') })), request)
+  for (const plugin of plugins) {
+    if (asked.includes(plugin.manifest.id)) sendPluginEvent(plugin.manifest.id, 'comments', commentsAsk(media, episode, source, plugin.manifest, request))
+  }
 }
 
 function stop(id: string, error?: string) {
@@ -311,6 +339,7 @@ function stop(id: string, error?: string) {
   pluginPanels.update(({ [id]: _, ...rest }) => rest)
   pluginAccounts.update(({ [id]: _, ...rest }) => rest)
   pluginCards.update(({ [id]: _, ...rest }) => rest)
+  forgetPluginComments(id)
   if (get(openPluginPanel) === id && !error) openPluginPanel.set(null)
 }
 

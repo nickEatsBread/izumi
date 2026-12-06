@@ -78,6 +78,17 @@ describe('JVM catalog episode shortcut', () => {
     })
     expect(rows[0].__sourceTitle).toBe('Sousou no Frieren')
     expect(rows[0].behaviorHints?.filename).toBe('Sousou no Frieren — Episode 1')
+    // The catalog holds a relative address for the episode: not a page, so none is kept.
+    expect(rows[0]).not.toHaveProperty('__pageUrl')
+  })
+
+  it('keeps the page of the episode on the source site on each of its streams, for a plugin that brings comments', async () => {
+    const { ext } = jvmProvider('src-1')
+    runningStreamExtensions.mockResolvedValue([ext])
+    const paged = { ...media, videos: [{ ...media.videos[0], id: JSON.stringify({ url: 'https://watch.example/show/1', name: 'Episode 1' }) }] }
+
+    const rows = await resolveOnlineStreams(paged, 1)
+    expect(rows.map((row) => row.__pageUrl)).toEqual(['https://watch.example/show/1'])
   })
 
   it('still searches when the provider is not the source the title came from', async () => {
