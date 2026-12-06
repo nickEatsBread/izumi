@@ -69,7 +69,7 @@ export interface ModelChoices {
 const unlisted = (models: readonly CatalogueModel[]): ModelChoices['models'] => models.map((model) => ({ ...model, listed: false }))
 
 /** The models to offer for a provider: those its service lists for this key, then the rest the
- *  registry knows. `provider` is null for one the list does not know, which then offers what its
+ *  catalogues know. `provider` is null for one the list does not know, which then offers what its
  *  service lists alone. A service that needs a key and has none is not asked. */
 export async function modelChoices(provider: CatalogueProvider | null, endpoint: ModelEndpoint, signal?: AbortSignal): Promise<ModelChoices> {
   const known = provider?.models ?? []
