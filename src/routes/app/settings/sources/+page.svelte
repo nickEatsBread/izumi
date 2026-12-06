@@ -98,7 +98,7 @@
     <SettingsChoiceRow
       settingKey="default-discussion-source"
       title="Default discussion source"
-      description="Where the player's discussion panel opens"
+      description="Where the player's discussion panel opens. A source that brings its own comments with a stream opens on those."
       learnMore="An embeddable source (Disqus or a forum) renders inline in the panel."
       value={$defaultDiscussionPlatform}
       options={[

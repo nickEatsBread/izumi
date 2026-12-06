@@ -17,6 +17,8 @@
 
     Config comes from the query string the panel builds from the SDK's embedUrl:
       f=<forum shortname>  t_i=<identifier>  t_u=<canonical page url>  t_t=<title>
+    izumi_plain=1 shows another site's Disqus comments (the ones a stream's source brings with it)
+    without the reactions strip, which asks one forum's own API and so belongs to that forum alone.
   -->
   <meta name="referrer" content="no-referrer" />
   <!-- Scripts in THIS page: ours (inline), embed.js, and Disqus's signed CDN bundle. Disqus now
@@ -134,6 +136,7 @@
       var identifier = (q.get('t_i') || '').trim();
       var title = (q.get('t_t') || '').trim();
       var expand = q.get('izumi_expand') === '1';
+      var plain = q.get('izumi_plain') === '1';
 
       // The comments themselves live in Disqus's cross-origin child iframe. On Gamescope,
       // WebKitGTK cannot chain a touchscreen drag from that child back to this document (the real
@@ -306,7 +309,7 @@
       // can't post from here (CORS blocks POST + no forum session in this frame), so it asks the parent
       // app to post via its native command (which carries the da_session cookie) and posts the
       // authoritative counts back. Parent messaging is same-origin only (this page is app-served).
-      (function renderReactions() {
+      if (!plain) (function renderReactions() {
         if (!url || !identifier) return
         var apiBase; try { apiBase = new URL(url).origin } catch (_) { return }
         var host = document.getElementById('reactions')

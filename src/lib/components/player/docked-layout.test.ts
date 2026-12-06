@@ -157,9 +157,10 @@ describe('page-flow watch view', () => {
   it('lays the blocks out under the video with a discussion as tall as its comments', () => {
     expect(overlay).toContain('<CommentsPanel inline expand />')
     const comments = read('./CommentsPanel.svelte')
-    expect(comments).toContain('expand ? mobileEmbedSrc(disqusEmbedSrc(embedUrl)) : disqusEmbedSrc(embedUrl)')
+    expect(comments).toContain('expand ? mobileEmbedSrc(disqusEmbedSrc(embedUrl, embedIsOwn)) : disqusEmbedSrc(embedUrl, embedIsOwn)')
     expect(comments).toContain("style:height={expand ? `${disqusHeight ?? 720}px` : undefined}")
-    expect(comments).toContain("class={expand ? 'px-3 py-3' : 'flex-1 touch-pan-y overflow-y-auto overscroll-contain px-3 py-3'}")
+    expect(comments).toContain("const listClass = $derived(expand ? 'px-3 py-3' : 'flex-1 touch-pan-y overflow-y-auto overscroll-contain px-3 py-3')")
+    expect(comments).toContain('<div bind:this={listScroller} class={listClass}>')
   })
 
   it('beside a side rail scrolls the video column with the discussion under it, not the discussion alone', () => {

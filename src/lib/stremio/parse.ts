@@ -48,6 +48,34 @@ export interface StremioStreamSubtitle {
 /** An episode's age rating ("14", "TV-MA") and the content descriptors its source names beside it. */
 export interface StreamRating { label: string; descriptors?: string[] }
 
+/** One comment of a stream's own comments, as its source gives it (`izumi.comments`). Plain text
+ *  only: izumi has no HTML sanitizer, so `sourceComments` keeps text and nothing else. */
+export interface StreamComment {
+  id: string
+  /** The source's display name, as the panel badges it. */
+  source: string
+  author?: string
+  body: string
+  score?: number
+  createdAt?: number // unix ms
+  url?: string // https page of the comment on the source's site
+  replies?: StreamComment[]
+}
+
+/** A stream's own comments (`izumi.comments`), validated by `sourceComments` in
+ *  `src/lib/comments/source.ts`. Shaped like the panel's discussion thread, so it is shown as one. */
+export interface StreamComments {
+  id: string
+  source: string
+  /** Missing when the source named none; the panel shows its own heading then. */
+  title?: string
+  url?: string // https page of the thread on the source's site
+  replyCount?: number
+  comments?: StreamComment[]
+  /** A page of the source's that shows the comments on its own, shown in a frame once the viewer agrees. */
+  embedUrl?: string
+}
+
 export interface Stream {
   url?: string
   ytId?: string
@@ -118,6 +146,8 @@ export interface Stream {
   __skip?: import('./aniskip').Segment[]
   /** The episode's own age rating as its source gives it (`izumi.rating`), for the player's opening. */
   __rating?: StreamRating
+  /** The episode's own comments as its source gives them (`izumi.comments`), for the discussion panel. */
+  __comments?: StreamComments
   /** Provider-supplied network-safe equivalent for Watch Together guests. The local player
    * continues to use the faster loopback source; this is only serialized into the room. */
   __party?: Pick<Stream, 'url' | '__headers' | '__drm' | '__subtitles' | '__audioTracks' | '__previewUrl' | '__audioLang'>

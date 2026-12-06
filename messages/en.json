@@ -450,5 +450,12 @@
   "player_translation_err_http": "The translation service answered with HTTP {status}",
   "player_translation_err_unreadable": "The translation service sent something izumi could not read",
   "player_translation_err_no_list": "The model did not answer with a list of lines",
-  "player_translation_err_count": "The translation service answered with a different number of lines"
+  "player_translation_err_count": "The translation service answered with a different number of lines",
+  "comments_own_title": "Comments",
+  "comments_own_source": "Source",
+  "comments_open_thread": "Open thread",
+  "comments_embed_ask": "These comments load from {origin}.",
+  "comments_embed_ask_body": "That site sees your connection and may show its own ads. This asks once per site.",
+  "comments_embed_allow": "Load comments",
+  "comments_embed_decline": "Not now"
 }

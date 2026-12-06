@@ -450,5 +450,12 @@
   "player_translation_err_http": "翻訳サービスが HTTP {status} を返しました",
   "player_translation_err_unreadable": "翻訳サービスから読み取れない応答が返されました",
   "player_translation_err_no_list": "モデルが行のリストを返しませんでした",
-  "player_translation_err_count": "翻訳サービスが違う行数で応答しました"
+  "player_translation_err_count": "翻訳サービスが違う行数で応答しました",
+  "comments_own_title": "コメント",
+  "comments_own_source": "ソース",
+  "comments_open_thread": "スレッドを開く",
+  "comments_embed_ask": "このコメントは {origin} から読み込まれます。",
+  "comments_embed_ask_body": "接続先のサイトには通信が伝わり、サイトの広告が表示される場合があります。確認はサイトごとに一度だけです。",
+  "comments_embed_allow": "コメントを読み込む",
+  "comments_embed_decline": "今はしない"
 }
