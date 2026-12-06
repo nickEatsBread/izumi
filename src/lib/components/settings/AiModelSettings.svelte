@@ -18,8 +18,8 @@
   import type SelectMenu from './SelectMenu.svelte'
 
   // Settings › Playback › AI model. One model is set up here for every feature that needs one and
-  // for every plugin allowed to ask. The providers and their models come from models.dev, an open
-  // registry, and each service is asked for the models this key can use.
+  // for every plugin allowed to ask. The providers and their models come from two public catalogues,
+  // models.dev and catwalk, and each service is asked for the models this key can use.
 
   type Option = ComponentProps<typeof SelectMenu>['options'][number]
   /** The choice that shows a field for a model the service did not list. A model id is never this. */
@@ -27,8 +27,8 @@
   const DAY_MS = 24 * 60 * 60 * 1000
 
   // Nothing here asks anything of the network on its own. Playback is often opened for something
-  // else, so on arrival only what the device already has is read. models.dev is read when the
-  // provider list is opened and the copy on the device is over a day old, or when Update is pressed.
+  // else, so on arrival only what the device already has is read. Both catalogues are read when the
+  // provider list is opened and a copy on the device is over a day old, or when Update is pressed.
   // The service behind the provider is asked for its models only once this section has been used.
   let catalogue = $state<Catalogue | null>(null)
   /** Whether the last read of models.dev failed. What is shown is then the copy on the device. */
@@ -92,8 +92,8 @@
     }
   }
 
-  /** Opening the provider list reads models.dev again, but only when the copy on the device is over a
-   *  day old or there is none. What the device has is shown meanwhile. */
+  /** Opening the provider list reads both catalogues again, but only when the copy on the device is
+   *  over a day old or there is none. What the device has is shown meanwhile. */
   function openProviders() {
     if (!catalogue || Date.now() - catalogue.at >= CATALOGUE_MAX_AGE_MS) void refresh()
   }
@@ -212,14 +212,14 @@
     return doc && /^https?:\/\//i.test(doc) ? doc : ''
   })
 
-  /** Reads the list from models.dev, when the provider list is opened with no copy from the last day,
-   *  or when Update is pressed. The service's models are read again with it. */
+  /** Reads the list from models.dev and catwalk, when the provider list is opened with no copy from
+   *  the last day or when Update is pressed. The service's models are read again with it. */
   async function refresh(force = false) {
     reading = true
     try {
       catalogue = await loadCatalogue({ force })
       unreachable = catalogue.from !== 'registry'
-      // The registry may have moved a provider or renamed it since it was picked.
+      // A catalogue may have moved a provider or renamed it since it was picked.
       const provider = catalogue.providers.find((candidate) => candidate.id === $aiProvider)
       if (provider) {
         aiProviderName.set(provider.name)
