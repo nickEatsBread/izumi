@@ -7,7 +7,7 @@ import { runningStreamExtensions } from '$lib/extensions/manager'
 import { JVM_SOURCES_PLAY_DEADLINE_MS } from '$lib/extensions/jvm-runtime-state'
 import { isBcp47Locale, langsEqual, normalizeLang, subtitleTitle, trackLang } from './sublang'
 import { parseStreamDrm } from '$lib/player/drm'
-import { shareComments, sourceComments } from '$lib/comments/source'
+import { shareComments, sourceComments, withEpisodePage } from '$lib/comments/source'
 import { memo, cacheableList } from './online-cache'
 import { currentResolveTrace, traceResolve, traceResolveError } from '$lib/debug/resolve-trace'
 import { sourceTitleAliases } from './title-aliases'
@@ -813,7 +813,8 @@ export async function resolveOnlineStreams(
           })
           const resolved = found[idx]
           if (resolved?.videoSources?.length) {
-            foundRows[idx] = shareComments(resolved.videoSources.map((vs, sourceIndex) => videoSourceToStream(
+            // Each carries the episode's page on the provider's site, for a plugin that brings comments.
+            foundRows[idx] = withEpisodePage(shareComments(resolved.videoSources.map((vs, sourceIndex) => videoSourceToStream(
               vs,
               resolved.server ?? servers[idx],
               resolved.headers ?? {},
@@ -827,7 +828,7 @@ export async function resolveOnlineStreams(
               matchedTitle,
               // Preserve the configured server order even when server 3 answers before server 1.
               idx * 1_000 + sourceIndex,
-            )))
+            ))), ep.url)
             // Do not hold a good CDN URL behind the slowest embed host. The outer picker already
             // coalesces/ranks waves and holds a stable best candidate briefly before autoplay.
             emitProviderRows(foundRows[idx])

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { OWN_COMMENTS_ID, shareComments, sourceComments } from './source'
+import { OWN_COMMENTS_ID, episodePage, shareComments, sourceComments, streamSource, withEpisodePage } from './source'
 import type { Stream } from '$lib/stremio/parse'
 
 const comment = (id: string, body = 'A comment', extra: Record<string, unknown> = {}) => ({ id, body, ...extra })
@@ -174,5 +174,33 @@ describe('shareComments', () => {
   it('returns the answer itself when no stream brings comments', () => {
     const streams = [stream('https://a.example/1'), stream('https://b.example/2')]
     expect(shareComments(streams)).toBe(streams)
+  })
+})
+
+describe('the page of an episode on its source site, and where a stream comes from', () => {
+  it('is kept only when it is an https page with no credentials in it', () => {
+    expect(episodePage('https://watch.example/show/4')).toBe('https://watch.example/show/4')
+    expect(episodePage('/ep-4')).toBeUndefined()
+    expect(episodePage('http://watch.example/show/4')).toBeUndefined()
+    expect(episodePage('https://user:pass@watch.example/show/4')).toBeUndefined()
+    expect(episodePage(undefined)).toBeUndefined()
+  })
+
+  it('is given to every stream of the answer, and nothing changes when there is none', () => {
+    const streams: Stream[] = [{ url: 'https://cdn.example/a.mp4' }, { url: 'https://cdn.example/b.mp4', __addonName: 'Example' }]
+    const paged = withEpisodePage(streams, 'https://watch.example/show/4')
+    expect(paged.map((stream) => stream.__pageUrl)).toEqual(['https://watch.example/show/4', 'https://watch.example/show/4'])
+    expect(streams[0]).not.toHaveProperty('__pageUrl')
+    expect(withEpisodePage(streams, 'episode-4')).toBe(streams)
+  })
+
+  it("is where the stream comes from, as far as a plugin may be told: the source's name and that page, never the stream's own address", () => {
+    const link = { url: 'https://cdn.example/a.mp4', __pageUrl: 'https://watch.example/show/4' }
+    expect(streamSource({ ...link, __addonName: 'Example' })).toEqual({ name: 'Example', pageUrl: 'https://watch.example/show/4' })
+    expect(streamSource({ url: link.url, __origin: { kind: 'online-extension', id: 'example', name: 'Named twice' }, __addonName: 'Example' })).toEqual({ name: 'Named twice' })
+    expect(streamSource({ url: 'https://cdn.example/a.mp4', __addonName: 'Example' })).toEqual({ name: 'Example' })
+    // A file, or a link the viewer pasted, names no source and tells nothing.
+    expect(streamSource(link)).toBeUndefined()
+    expect(streamSource({ ...link, __addonName: '   ' })).toBeUndefined()
   })
 })

@@ -168,6 +168,8 @@ export const nowPlayingStream = writable<{
   rating?: import('$lib/stremio/parse').StreamRating
   /** The episode's own comments as its source gives them (`Stream.__comments`), for the discussion panel. */
   comments?: import('$lib/stremio/parse').StreamComments
+  /** Where the stream comes from, as far as a plugin that brings comments may be told (Plugin API 5). */
+  source?: import('$lib/comments/source').CommentsSource
 }>({ url: '', headers: {}, infoHash: null })
 
 /** Source candidates retained after the picker closes. The playback watchdog uses this exact

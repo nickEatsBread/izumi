@@ -64,7 +64,8 @@ a Stremio add-on and a direct video source may each send:
 - Every address must be https, with no credentials in it.
 - A source that answers with several streams for one episode need not repeat the block. izumi takes
   the first stream's, so the comments show whichever of them plays.
-- An extension written for another app's format has nowhere to put the block.
+- An extension written for another app's format has nowhere to put the block. A plugin that knows
+  its site can bring its comments instead: see Plugin API 5 below.
 
 ## Plugins in a store
 
@@ -85,7 +86,7 @@ A plugin entry pins its `plugin.json`, which pins its code:
 }
 ```
 
-`url` is https and `bytes` at most 64 KB. izumi runs plugin APIs 1 to 4; an entry for a newer
+`url` is https and `bytes` at most 64 KB. izumi runs plugin APIs 1 to 5; an entry for a newer
 one stays listed, and its page says it needs a newer izumi.
 
 **Settings → Sources and store → Plugins (beta)** lists them like the Themes page lists themes:
@@ -163,6 +164,58 @@ and gets the answer; the key and the address stay with izumi.
   says how long to wait when the service said. A plugin may show the sentence as it is, or act on
   the kind.
 
+## Plugin API 5: comments from a plugin
+
+API 5 adds one thing: a plugin can bring discussion threads to the player's discussion panel. It
+is how a source that cannot speak for itself gets its comments there. An extension written for
+another app's format (a JVM one) has nowhere to put `izumi.comments`; a plugin that knows that
+site can bring them instead, once izumi tells it which source is playing.
+
+```json
+"permissions": {
+  "scopes": ["network", "comments", "comments.source"],
+  "network": { "domains": ["watch.example"], "reason": "Reads the comments of the episode page." }
+},
+"comments": { "label": "Example" }
+```
+
+- **`comments`** is the permission. The install page says: "Bring comments to the discussion panel".
+- **`comments.label`** is the thread's tab, 40 characters at most. It comes with the permission.
+- **`comments.source`** is a permission of its own, for a plugin that brings the comments of the
+  site the episode plays from. The install page says: "See which source you play from, and the
+  page of its episode", and stops saying the plugin sees no source. A plugin without it is never
+  told which source is playing.
+- izumi sends a **`comments` event** to every running plugin with the permission when the viewer
+  opens the discussion of an episode, and again when the playing stream's source changes under it:
+
+  ```js
+  izumi.on('comments', (ask) => { /* … */ })
+  // { request, anilistId, malId, titles, episode, isMovie, source?: { name, url? } }
+  ```
+
+  `titles` are the title's romaji, English and preferred names. `source` is there only with
+  `comments.source`: the source's name as the picker shows it, and `url`, the page of the episode
+  on its site, when izumi knows one. Never the stream's own address, which can carry credentials.
+- The plugin answers with **`izumi.ui.setComments(request, threads)`**: `null` for nothing, else
+  one thread or a list of up to four. Each is in the shape of a source's `izumi.comments` (above)
+  with `own` optional, and is checked the same way: plain text, at most 50 comments at each level
+  and 150 with their replies, 4,000 characters a body. The whole answer may be 512,000 characters.
+- **Every address must be an https page on one of the plugin's fixed, approved
+  `network.domains`**: the thread's `url`, its `embedUrl` and each comment's `url`. The browser
+  only opens, and the panel only frames, what the viewer approved at install. What is not on
+  those domains is left out, and the plugin's log (its page under Settings → Plugins) says what went.
+- **`own: true`** marks a thread as the stream's own discussion. The first plugin asked that marks
+  one stands in for a source that brings no comments of its own: its thread is shown first and the
+  panel opens on it. A source that brings its own still comes first. Every other thread is an
+  ordinary one, behind those. One frame shows at a time, so only the `own` thread may have an
+  `embedUrl`; it is framed after the same once-per-origin OK, and nothing is requested before it.
+- A plugin has two minutes to answer. A late answer, a second one, or one to a request it was
+  asked again for, is ignored. Answers stand for ten minutes for a discussion and a source, so a
+  panel opened again for the same episode asks nothing more. A plugin that is switched off,
+  updated or removed takes its threads with it.
+
+The Android watch page shows a plugin's `own` thread the way it shows a source's own comments.
+
 ## The marketplace
 
 Every listing in izumi-plugins pins one commit of its author's repository. Its CI reads what the
@@ -210,6 +263,7 @@ and the pack format (`src/lib/packs/format.ts`). Change the rule here first, the
 | Plugin format, install and sandbox | `src/lib/plugins/` |
 | A plugin asking the AI model the viewer set up (Plugin API 4) | `src/lib/plugins/ai.ts`, `src/lib/plugins/host.ts`, `src/lib/ai/` |
 | The comments a stream's source brings with it (`izumi.comments`) and the OK a frame of them needs | `src/lib/comments/source.ts`, `src/lib/comments/embed.ts`, `src/lib/comments/own.ts` |
+| The comments a plugin brings to the discussion panel (Plugin API 5), and what it is told of the source | `src/lib/plugins/comments.ts`, `src/lib/plugins/host.ts`, `src/lib/comments/source.ts` (`CommentsSource`) |
 | Plugins page | `src/routes/app/settings/plugins/+page.svelte`, `src/lib/components/plugins/` |
 | Package origins | `src/lib/store/origins.ts` |
 | Pack format, review and setup | `src/lib/packs/`, `src/lib/components/packs/PackFlow.svelte`, `src/routes/app/pack/` |

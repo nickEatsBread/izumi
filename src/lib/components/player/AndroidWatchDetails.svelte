@@ -9,7 +9,9 @@
   import { getEpisodeMeta } from '$lib/anizip'
   import { episodeLabels } from '$lib/anilist/episode-labels'
   import { fetchMediaById } from '$lib/anilist/fetch-media'
-  import { fetchDiscussion } from '$lib/comments'
+  import { fetchDiscussion, discussionKey as discussionKeyOf } from '$lib/comments'
+  import { askPluginComments } from '$lib/plugins/host'
+  import { pluginComments, pluginThreads, sourceKey } from '$lib/plugins/comments'
   import { decideEmbedGestureOwner, embedResizeHeight, embedTouchScroll, preferredMobileDiscussion, type EmbedGestureOwner, type EmbedTouchScroll } from '$lib/comments/mobile'
   import { isDiscussAnimeEmbed, loadDiscussAnimeEmbedTheme } from '$lib/comments/embed-theme'
   import { hideSpoilers } from '$lib/settings/ui'
@@ -142,8 +144,18 @@
   })
   // The comments the playing stream's own source brings with it. They come with the stream, so they
   // can arrive after this page has already shown the usual ones: `nowPlayingStream` is replaced on
-  // every load, and the discussion below follows it.
-  const own = $derived(ownThread($nowPlayingStream?.comments))
+  // every load, and the discussion below follows it. A plugin that brings comments (Plugin API 5) can
+  // stand in for a source that brings none, so it is asked with the usual threads and again when the
+  // stream about to play names its source, since its answer can depend on that.
+  let askedFor = ''
+  $effect(() => {
+    const source = $nowPlayingStream?.source
+    const asking = `${discussionKeyOf(media, episode)}|${sourceKey(source)}`
+    if (asking === askedFor) return
+    askedFor = asking
+    askPluginComments(media, episode, source)
+  })
+  const own = $derived(ownThread($nowPlayingStream?.comments ?? pluginThreads($pluginComments[discussionKeyOf(media, episode)], $nowPlayingStream?.source, !!$nowPlayingStream?.comments).own))
   $effect(() => {
     // They can also arrive after the usual ones were looked for and none were found: the page had
     // then moved to the episodes, and moves back unless the viewer chose a tab meanwhile.

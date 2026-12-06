@@ -4,7 +4,7 @@ import { sourceSkipSegments } from '$lib/stremio/skip-segments'
 import type { Media } from '$lib/anilist/types'
 import { title } from '$lib/anilist/media'
 import { invokeNativeHttp, phttp } from '$lib/net/http'
-import { shareComments, sourceComments } from '$lib/comments/source'
+import { shareComments, sourceComments, withEpisodePage } from '$lib/comments/source'
 import { listenSafe } from '$lib/util/listen'
 import type { Stream, StreamRating } from '$lib/stremio/parse'
 import { videoSourceToStream, type SnVideoSource } from '$lib/stremio/onlinestream'
@@ -86,7 +86,9 @@ export async function sourceStreams(media: Media, videoId: string, epTitle?: str
   const body = record(await response.json())
   const list = Array.isArray(body?.streams) ? body.streams : []
   const showTitle = title(media)
-  return shareComments(list.flatMap((raw, index) => sourceStream(raw, addon.base, addon.manifest.name, addon.packageId, index, epTitle, showTitle) ?? []))
+  // The source's video id is now and then the page of the episode on its site: kept for a plugin that
+  // brings comments (Plugin API 5). Anything that is not a page is left out.
+  return withEpisodePage(shareComments(list.flatMap((raw, index) => sourceStream(raw, addon.base, addon.manifest.name, addon.packageId, index, epTitle, showTitle) ?? [])), videoId)
 }
 
 /** The protected player's pause/resume event (DrmSurface.svelte); its detail carries `paused`, `pos`, `dur`. */

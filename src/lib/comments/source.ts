@@ -129,3 +129,28 @@ export function shareComments(streams: Stream[]): Stream[] {
   if (!comments) return streams
   return streams.map((stream) => stream.__comments ? stream : { ...stream, __comments: comments })
 }
+
+/** What the player tells a plugin that brings comments about where the stream comes from (Plugin API
+ *  5): the name the source picker shows for it, and the page of its episode on its site. Never the
+ *  stream's own address, which can carry an account's credentials. */
+export interface CommentsSource { name: string; pageUrl?: string }
+
+/** The page of an episode on its source's site, when the source names one that is a page. */
+export function episodePage(raw: unknown): string | undefined {
+  return page(raw)
+}
+
+/** The same streams, each with the page of their episode on the source's site, when it is one. */
+export function withEpisodePage(streams: Stream[], raw: unknown): Stream[] {
+  const pageUrl = episodePage(raw)
+  return pageUrl ? streams.map((stream) => ({ ...stream, __pageUrl: pageUrl })) : streams
+}
+
+/** Where a stream comes from, as far as the player may say: its source's name, and the page of its
+ *  episode when the source named one. A stream that names no source (a file, a link the viewer
+ *  pasted) tells nothing. */
+export function streamSource(stream: Stream): CommentsSource | undefined {
+  const name = (stream.__origin?.name ?? stream.__addonName ?? '').trim()
+  if (!name) return undefined
+  return { name: name.slice(0, MAX_LABEL), ...(stream.__pageUrl ? { pageUrl: stream.__pageUrl } : {}) }
+}

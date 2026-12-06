@@ -148,6 +148,9 @@ export interface Stream {
   __rating?: StreamRating
   /** The episode's own comments as its source gives them (`izumi.comments`), for the discussion panel. */
   __comments?: StreamComments
+  /** The page of the episode on its source's site, when the source named one. For what the player
+   *  tells a plugin that brings comments; never the stream's own address. */
+  __pageUrl?: string
   /** Provider-supplied network-safe equivalent for Watch Together guests. The local player
    * continues to use the faster loopback source; this is only serialized into the room. */
   __party?: Pick<Stream, 'url' | '__headers' | '__drm' | '__subtitles' | '__audioTracks' | '__previewUrl' | '__audioLang'>

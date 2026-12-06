@@ -82,6 +82,7 @@ import { fetchMediaById } from '$lib/anilist/fetch-media'
 import { episodeOffset, fetchSeasonChain, mayListSeasons } from '$lib/anilist/seasons'
 import { anilistIdOf, externalIdsOf, kitsuIdOf } from '$lib/catalog/identity'
 import { sourceProgressReporter, sourceStreams } from '$lib/catalog/source-streams'
+import { streamSource } from '$lib/comments/source'
 import { isSourceOrigin } from '$lib/catalog/source-catalogs'
 import { phttp } from '$lib/net/http'
 import { downloadOf, getDownloadedMedia, type DownloadPreferences } from '$lib/downloads/state'
@@ -3509,6 +3510,7 @@ export async function playStream(
         skip: stream.__skip,
         rating: stream.__rating,
         comments: stream.__comments,
+        source: streamSource(stream),
       })
       spriteKey.set(stream.infoHash ?? `${media.id}-${episode ?? 0}`)
       recordPlaybackIdentity({ media, episode, stream: recoveryOriginal })
@@ -3614,6 +3616,7 @@ export async function playStream(
           skip: stream.__skip,
           rating: stream.__rating,
           comments: stream.__comments,
+          source: streamSource(stream),
         })
         await startMpvEvents()
         if (await abandonIfStale()) return
@@ -3852,6 +3855,7 @@ export async function playStream(
       skip: stream.__skip,
       rating: stream.__rating,
       comments: stream.__comments,
+      source: streamSource(stream),
     })
     // alang/slang drive mpv's preferred-language track auto-selection.
     const embedStartedAt = performance.now()
