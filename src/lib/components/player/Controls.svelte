@@ -194,11 +194,13 @@
   // the window-drag strip instead.
   const underTitlebar = $derived(!gm && !$fullscreen && !$isMobile && !$isTv && ($shellNav !== 'top' || $playerCoversWindow || $navHiddenForPlayback))
   // Keep Back clear of the titlebar's leading slot when the player starts at the window's left edge,
-  // but only while that slot holds something: macOS's traffic lights always, elsewhere the GIF
-  // indicator while recording. Otherwise Back keeps the bar's own 16px edge, as Navigator's does.
+  // but only as far as that slot is filled: macOS's traffic lights (12px in, ending near 4.5rem) always,
+  // and the GIF indicator after them while recording. Reserving the whole 7rem macOS slot without the
+  // GIF left Back stranded ~3rem right of the lights. Otherwise Back keeps the bar's own 16px edge.
   const backInset = $derived.by(() => {
-    if (!underTitlebar || (!$isMacOS && $gifRecordingStart == null)) return undefined
-    const slot = $isMacOS ? 7 : 3.5
+    const recording = $gifRecordingStart != null
+    if (!underTitlebar || (!$isMacOS && !recording)) return undefined
+    const slot = $isMacOS ? (recording ? 7 : 4.5) : 3.5
     const playerLeft = $shellNav === 'sidebar' && !$navHiddenForPlayback && !$playerCoversWindow ? 3.5 : 0
     return `${Math.max(1, slot + 0.5 - playerLeft)}rem`
   })

@@ -42,6 +42,14 @@ describe('player top row', () => {
     expect(titlebar.match(/class="pointer-events-auto grid h-8 w-11/g)).toHaveLength(3)
   })
 
+  it('clears the macOS traffic lights by their own width, and the whole slot only around the GIF chip', () => {
+    const controls = read('./Controls.svelte')
+    // The lights sit 12px in and end near 4.5rem. The 7rem slot also holds the GIF chip after them;
+    // reserving all of it when empty stranded Back ~3rem right of the lights.
+    expect(controls).toContain('const slot = $isMacOS ? (recording ? 7 : 4.5) : 3.5')
+    expect(controls).toContain('if (!underTitlebar || (!$isMacOS && !recording)) return undefined')
+  })
+
   it('never lays the titlebar leading slot over Back as a drag region', () => {
     const titlebar = read('../shell/Titlebar.svelte')
     // Back keeps the bar's 16px edge unless the slot holds something, so the empty slot (56px wide,
