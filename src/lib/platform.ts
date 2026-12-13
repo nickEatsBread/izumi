@@ -1,5 +1,5 @@
 import { writable, get } from 'svelte/store'
-import { platform } from '@tauri-apps/plugin-os'
+import { platform, version } from '@tauri-apps/plugin-os'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { LogicalSize, PhysicalSize } from '@tauri-apps/api/dpi'
 import { androidTvMode, type AndroidTvMode } from '$lib/settings/ui'
@@ -9,6 +9,8 @@ import { androidTvMode, type AndroidTvMode } from '$lib/settings/ui'
 export const isAndroid = writable(false)
 /** Native macOS window chrome differs materially from the frameless Windows/Linux shell. */
 export const isMacOS = writable(false)
+/** The macOS major release, 0 elsewhere. Tahoe (26) draws larger traffic lights, higher up. */
+export const macOSMajor = writable(0)
 /** Windows-only playback features must not leak onto macOS/Linux through broad desktop gates. */
 export const isWindows = writable(false)
 /** Use the mobile layout: Android OR a narrow viewport. */
@@ -130,6 +132,7 @@ export function initPlatform() {
     nativeAndroid = current === 'android'
     isMacOS.set(current === 'macos')
     isWindows.set(current === 'windows')
+    if (current === 'macos') macOSMajor.set(Number.parseInt(version(), 10) || 0)
   } catch {
     /* not running under Tauri (web/SSR) — stays false */
   }
