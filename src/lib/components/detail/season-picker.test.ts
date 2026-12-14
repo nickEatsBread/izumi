@@ -16,6 +16,13 @@ describe('season picker', () => {
   it('walks the chain only for a title that can be a season (not a film, OVA or special)', () => {
     expect(list).toContain("const seasonRoot = $derived(seasonStyle === 'none' || offline || !mayListSeasons(media.format) ? undefined : anilistIdOf(media))")
   })
+  it('falls back to the Season picker setting (off by default) where the theme sets nothing', () => {
+    expect(readFileSync(path('../../settings/ui.ts'), 'utf8')).toContain("export const seasonPicker = persisted<SeasonPickerStyle>('season-picker', 'none')")
+    expect(list).toContain('const seasonStyle = $derived(episodeTheme?.seasons ?? $seasonPicker)')
+    const catalog = readFileSync(path('../catalog/CatalogMediaDetail.svelte'), 'utf8')
+    expect(catalog).toContain("{@const bySeason = seasonEntries.length > 0 && $seasonPicker !== 'none'}")
+    expect(catalog).toContain('{@render episodeTiles(shown)}')
+  })
   it('renders chips, posters or a dropdown with hooks', () => {
     expect(existsSync(path('./SeasonPicker.svelte'))).toBe(true)
     const picker = readFileSync(path('./SeasonPicker.svelte'), 'utf8')

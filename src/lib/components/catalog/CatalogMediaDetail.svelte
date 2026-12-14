@@ -13,6 +13,7 @@
   import Carousel from '$lib/components/cards/Carousel.svelte'
   import Tabs from '$lib/components/detail/Tabs.svelte'
   import SeasonPicker from '$lib/components/detail/SeasonPicker.svelte'
+  import { seasonPicker } from '$lib/settings/ui'
   import { resolveSections } from '$lib/detail/sections'
   import CatalogSourceAttribution from './CatalogSourceAttribution.svelte'
   import { loadCatalogProvider } from '$lib/catalog/registry'
@@ -738,9 +739,13 @@
       {@render overviewBody(media)}
 
     {#if !isMovie && videos.length}
+      {@const bySeason = seasonEntries.length > 0 && $seasonPicker !== 'none'}
+      {@const shown = bySeason ? seasonVideos : videos}
       <section data-slot="detail.episodes" class="mt-8 px-5 sm:px-8">
-        <h2 data-part="detail.section-title" class="mb-4 text-xl font-black">Episodes <span class="text-sm font-normal text-muted-foreground">{videos.length}</span></h2>
-        {@render episodeTiles(videos)}
+        <h2 data-part="detail.section-title" class="mb-4 text-xl font-black">Episodes <span class="text-sm font-normal text-muted-foreground">{shown.length}</span></h2>
+        <!-- The Season picker setting; every season shares this title's art, so posters show as chips. -->
+        {#if bySeason}<SeasonPicker entries={seasonEntries} variant={$seasonPicker === 'dropdown' ? 'dropdown' : 'chips'} onpick={(index) => (pickedSeason = { title: id, season: seasonNumbers[index] })} />{/if}
+        {@render episodeTiles(shown)}
       </section>
     {/if}
 

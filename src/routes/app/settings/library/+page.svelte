@@ -32,9 +32,9 @@
     absoluteEpisodeNumbers, airingNotificationLeadMinutes, airingNotificationPlanningList, airingNotifications,
     airingNotificationWatchingList, browseLayout, cwDismissAction,
     episodeLayout, episodeQueueEnabled, hideSpoilers, ratingOnPage, ratingStyle, scheduleDefaultTab, scheduleLayout,
-    scheduleShowNextUp, scheduleStickyHeader,
+    scheduleShowNextUp, scheduleStickyHeader, seasonPicker,
     type BrowseLayout, type CwDismissAction, type EpisodeLayout, type RatingOnPage, type RatingStyle,
-    type ScheduleLayout, type ScheduleTab,
+    type ScheduleLayout, type ScheduleTab, type SeasonPickerStyle,
   } from '$lib/settings/ui'
   import { openUrl } from '@tauri-apps/plugin-opener'
   import { addonUrls, CINEMETA_BASE, disabledSources, normalizeBase, replaceAddonBase } from '$lib/stremio/sources'
@@ -214,6 +214,12 @@
     { value: 'compact', label: 'Compact', description: 'Dense text rows, lighter on data' },
     { value: 'grid', label: 'Numbers', description: 'Number tiles for long-running shows' },
   ]
+  const seasonPickers: { value: SeasonPickerStyle; label: string; description: string }[] = [
+    { value: 'none', label: 'Off', description: 'Unless your theme shows one' },
+    { value: 'chips', label: 'Chips', description: 'A row of season buttons' },
+    { value: 'posters', label: 'Posters', description: 'A row of season covers' },
+    { value: 'dropdown', label: 'Dropdown', description: 'One menu of seasons' },
+  ]
   const browseLayouts: { value: BrowseLayout; label: string; description: string }[] = [
     { value: 'grid', label: 'Grid', description: 'Cover-art tiles, three across' },
     { value: 'list', label: 'List', description: 'Compact rows with a small cover' },
@@ -382,6 +388,14 @@
       value={$episodeLayout}
       options={episodeLayouts}
       onChange={(value) => ($episodeLayout = value as EpisodeLayout)}
+    />
+    <SettingsChoiceRow
+      settingKey="season-picker"
+      title={m.settings_season_picker()}
+      description="Switch between a series' seasons above its episodes"
+      value={$seasonPicker}
+      options={seasonPickers}
+      onChange={(value) => ($seasonPicker = value as SeasonPickerStyle)}
     />
     <SettingsChoiceRow
       settingKey="browse-layout"

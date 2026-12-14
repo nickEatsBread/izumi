@@ -15,6 +15,11 @@ export type EpisodeLayout = 'cards' | 'compact' | 'grid'
 /** Persisted episode-list layout preference (default: rich cards). */
 export const episodeLayout = persisted<EpisodeLayout>('episode-layout', 'cards')
 
+export type SeasonPickerStyle = 'none' | 'chips' | 'posters' | 'dropdown'
+/** The season picker above a series' episodes. Off by default; a theme that sets
+ *  `detail.episodes.seasons` decides for its own pages. */
+export const seasonPicker = persisted<SeasonPickerStyle>('season-picker', 'none')
+
 /** How the viewer's own 1-10 rating is picked and shown (series page + list editor).
  *  `stars` = 5 half-stars (10 steps), `bar` = ten segments, `numbers` = 1-10 chips,
  *  `dropdown` = a menu of 1-10 with the descriptor beside each number. */

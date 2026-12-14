@@ -22,6 +22,7 @@ const ROWS: Record<string, string> = {
   'tmdb-token': 'home',
   'omdb-key': 'home',
   'episode-list-layout': 'layouts',
+  'season-picker': 'layouts',
   'browse-layout': 'layouts',
   'schedule-layout': 'layouts',
   'default-schedule-tab': 'layouts',

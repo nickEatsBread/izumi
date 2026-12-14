@@ -215,6 +215,7 @@ export const SETTINGS_SEARCH_INDEX: SettingSearchItem[] = [
   { title: 'New-episode delay', category: 'Downloads and storage', href: '/app/settings/downloads', section: 'downloads', subcategory: 'advanced', advanced: true, keywords: 'automatic download wait minutes air time release', key: 'new-episode-delay' },
 
   { title: 'Episode list layout', category: 'Home and library', href: '/app/settings/library', section: 'library', subcategory: 'layouts', keywords: 'cards compact numbers grid', key: 'episode-list-layout' },
+  { title: 'Season picker', category: 'Home and library', href: '/app/settings/library', section: 'library', subcategory: 'layouts', keywords: 'seasons switch chips posters dropdown sequel series', key: 'season-picker' },
   { title: 'Series-wide episode numbers', category: 'Home and library', href: '/app/settings/library', section: 'library', subcategory: 'advanced', advanced: true, keywords: 'absolute numbering season episode number continuous count', key: 'series-wide-episode-numbers' },
   { title: 'Browse layout', category: 'Home and library', href: '/app/settings/library', section: 'library', subcategory: 'layouts', keywords: 'grid list covers', key: 'browse-layout' },
   { title: 'Schedule layout', category: 'Home and library', href: '/app/settings/library', section: 'library', subcategory: 'layouts', keywords: 'agenda days desktop', key: 'schedule-layout', hideOn: ['phone', 'tv', 'gamemode'] },
