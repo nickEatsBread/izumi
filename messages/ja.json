@@ -29,6 +29,7 @@
   "settings_large_targets_hint": "キーボードとタッチ操作に最小 44 × 44 px の領域を確保します。",
   "settings_selected": "選択中",
   "settings_episode_layout": "エピソード一覧の表示",
+  "settings_season_picker": "シーズン切り替え",
   "settings_browse_layout": "ブラウズの表示",
   "settings_schedule_layout": "放送予定の表示",
   "settings_schedule_default_tab": "放送予定の初期タブ",

@@ -14,7 +14,7 @@
   import type { EpMeta } from '$lib/anizip/types'
   import {
     episodeLayout, hideSpoilers, downloadQuality, downloadAudio, downloadCodec, downloadCachedOnly,
-    absoluteEpisodeNumbers, episodeQueueEnabled, type Quality, type EpisodeLayout,
+    absoluteEpisodeNumbers, episodeQueueEnabled, seasonPicker, type Quality, type EpisodeLayout,
   } from '$lib/settings/ui'
   import { localHistory, sessionProgress, manualProgressOverrides } from '$lib/player/history'
   import { markWatched } from '$lib/trackers'
@@ -411,7 +411,8 @@
   // prequel/sequel chain (cached per title, so moving between seasons does not walk it again).
   // Provider titles use their AniList mapping; offline pages show none. Only a title that can be a
   // season (TV, TV short, ONA) walks the chain: a film, OVA or special never shows the picker.
-  const seasonStyle = $derived(episodeTheme?.seasons ?? 'none')
+  // Without a theme choice the Season picker setting decides (off by default).
+  const seasonStyle = $derived(episodeTheme?.seasons ?? $seasonPicker)
   const seasonVariant = $derived<'chips' | 'posters' | 'dropdown'>(seasonStyle === 'none' ? 'chips' : seasonStyle)
   const seasonRoot = $derived(seasonStyle === 'none' || offline || !mayListSeasons(media.format) ? undefined : anilistIdOf(media))
   let seasonList = $state<SeasonEntry[]>([])

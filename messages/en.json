@@ -29,6 +29,7 @@
   "settings_large_targets_hint": "Give keyboard and touch controls a minimum 44 × 44 px target.",
   "settings_selected": "Selected",
   "settings_episode_layout": "Episode list layout",
+  "settings_season_picker": "Season picker",
   "settings_browse_layout": "Browse layout",
   "settings_schedule_layout": "Schedule layout",
   "settings_schedule_default_tab": "Default Schedule tab",
