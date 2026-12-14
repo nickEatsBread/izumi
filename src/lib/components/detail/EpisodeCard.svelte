@@ -147,6 +147,8 @@
   data-state={tileState}
   data-next={cta || undefined}
   data-filler={filler || undefined}
+  data-episode-menu={released && !selecting ? ep : undefined}
+  data-hint-start={released && !selecting ? 'Options' : undefined}
   data-focusable
   data-nav-id={navId}
   data-nav-up={navUp}

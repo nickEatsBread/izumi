@@ -73,7 +73,7 @@ Optional templates for three families: `poster` (ordinary tiles), `continue` (re
   - `toolbarMin` (0–100): with fewer episodes than this the toolbar shrinks to its overflow button, so downloads and the queue stay reachable.
   - `seasons`: `chips` (with the year), `posters` (2:3 covers) or `dropdown` ("Season N" with a list): a picker above the episodes when the title is one of two or more TV, TV short or ONA seasons linked by AniList prequel/sequel relations (a film between seasons is followed but not listed), labelled "Season N" in release order. Picking one opens that title. In a `header` toolbar the dropdown takes the heading's place. Offline pages and titles without an AniList mapping show no picker.
 - Every episode element (`episode`, in every layout) carries `data-state` (`watched`, `partial`, `resume`, `unwatched`, `unaired`), `data-next` on the episode the Play button opens and `data-filler` on known filler, so a stylesheet can dim watched episodes or badge the next one without a template.
-- The episode overflow menu, range list and season dropdown list (`episodes.menu`, `data-variant` `more` / `range` / `seasons`) render outside `detail.episodes`, at the end of the page, not inside it: target them directly (for example `[data-part="episodes.menu"]`), never nested under `[data-slot="detail.episodes"]`.
+- The episode overflow menu, range list, season dropdown list and an episode's right-click menu (`episodes.menu`, `data-variant` `more` / `range` / `seasons` / `context`) render outside `detail.episodes`, at the end of the page, not inside it: target them directly (for example `[data-part="episodes.menu"]`), never nested under `[data-slot="detail.episodes"]`.
 
 ### Player
 
@@ -405,7 +405,7 @@ State values:
 | `data-active` | `season` | present on the title being viewed |
 | `data-open` | `season.toggle` | present while the season list is open |
 | `data-open` | `episodes.range` | present while its list is open |
-| `data-variant` | `episodes.menu` | `more`, `range`, `seasons` |
+| `data-variant` | `episodes.menu` | `more`, `range`, `seasons`, `context` |
 | `data-control` | buttons in `episodes.menu` | `sort`, `layout`, `search`, `download`, `queue`; the chosen option is `data-active` |
 | `data-variant` | `episodes.toolbar` | `bar`, `header` |
 | `data-variant` | `episodes.sort` | `tabs`, `flip` |
@@ -747,7 +747,7 @@ State values:
 | `episodes.count` | part | The episode count beside the heading. |  |
 | `episodes.range` | part | The range picker button in the toolbar (`paging: "dropdown"`). | `data-open` |
 | `episodes.more` | part | The overflow button holding the controls the toolbar does not show. |  |
-| `episodes.menu` | part | A menu opened from the episode controls: the overflow menu (a popover; a sheet on phones), the range list or the season list. It renders outside `detail.episodes`, at the end of the page, so select it directly rather than inside that slot. | `data-variant` |
+| `episodes.menu` | part | A menu opened from the episode controls: the overflow menu (a popover; a sheet on phones), the range list or the season list; or the right-click menu of an episode (`context`, its rows `player.menu.item`). It renders outside `detail.episodes`, at the end of the page, so select it directly rather than inside that slot. | `data-variant` |
 | `episodes.seasons` | slot | The season picker above the episodes (`detail.episodes.seasons`); a `dropdown` in a heading-row toolbar takes the place of its heading. Its dropdown list is `episodes.menu` with `data-variant="seasons"`, which renders outside `detail.episodes`. | `data-variant` |
 | `season` | part | One season: a chip, a poster or a list entry that opens that title. | `data-active` |
 | `season.art` | part | The season cover (`posters`). |  |

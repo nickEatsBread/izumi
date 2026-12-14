@@ -16,9 +16,27 @@
     episodeLayout, hideSpoilers, downloadQuality, downloadAudio, downloadCodec, downloadCachedOnly,
     absoluteEpisodeNumbers, episodeQueueEnabled, seasonPicker, type Quality, type EpisodeLayout,
   } from '$lib/settings/ui'
-  import { localHistory, sessionProgress, manualProgressOverrides } from '$lib/player/history'
-  import { markWatched } from '$lib/trackers'
-  import { positions, progressKey, episodeBarPercent } from '$lib/player/progress'
+  import { get } from 'svelte/store'
+  import { localHistory, sessionProgress, manualProgressOverrides, setLocalProgress } from '$lib/player/history'
+  import { markWatched, updateProgress } from '$lib/trackers'
+  import { positions, progressKey, episodeBarPercent, clearPosition } from '$lib/player/progress'
+  import { episodeMenuRows, type EpisodeMenuId } from '$lib/detail/episode-menu'
+  import { episodeDownloadAction, episodeDownloadState } from './episode-download'
+  import { pressEpisodeDownload } from './episode-download-press'
+  import { copyToClipboard } from '$lib/util/clipboard'
+  import { portal } from '$lib/util/portal'
+  import { navLayer } from '$lib/nav/overlay'
+  import { PAGE_OPTIONS_EVENT } from '$lib/nav/gamepad'
+  import { gameMode } from '$lib/player/session'
+  import { controllerMode } from '$lib/nav/input'
+  import PlayerContextMenu from '$lib/components/player/PlayerContextMenu.svelte'
+  import OptionsSheet, { type SheetGroup } from './OptionsSheet.svelte'
+  import ListVideo from '@lucide/svelte/icons/list-video'
+  import CircleCheck from '@lucide/svelte/icons/circle-check'
+  import EyeOff from '@lucide/svelte/icons/eye-off'
+  import Eraser from '@lucide/svelte/icons/eraser'
+  import FolderDown from '@lucide/svelte/icons/folder-down'
+  import Link from '@lucide/svelte/icons/link'
   import { episodeLabels, episodeNumberLabel } from '$lib/anilist/episode-labels'
   import { fillerEpisodes } from '$lib/anime/filler'
   import { orderEpisodes, type SortDir } from '$lib/anime/episode-order'
@@ -512,6 +530,89 @@
     cancelSelect()
   }
 
+  // An episode's menu: a right-click (a touch hold fires `contextmenu` too) on an aired episode, or ☰
+  // on a focused one. On desktop it is the player's right-click menu at the pointer (`at`); under a
+  // controller (Game mode or controller mode) the options sheet. Episodes that have one carry
+  // `data-episode-menu` (aired, outside the download selection).
+  let episodeMenu = $state<{ ep: number; at?: { x: number; y: number } } | null>(null)
+  let menuHost = $state<HTMLElement>()
+  const closeEpisodeMenu = () => { episodeMenu = null }
+  const menuEpisodeOf = (target: EventTarget | null) => {
+    const value = (target instanceof Element ? target.closest<HTMLElement>('[data-episode-menu]') : null)?.dataset.episodeMenu
+    return value ? Number(value) : undefined
+  }
+  function openEpisodeMenu(event: MouseEvent) {
+    const ep = menuEpisodeOf(event.target)
+    if (ep == null) return
+    event.preventDefault()
+    h.select()
+    episodeMenu = { ep, at: get(gameMode) || get(controllerMode) ? undefined : { x: event.clientX, y: event.clientY } }
+  }
+  // ☰ again closes it. AnimeDetail leaves ☰ to the list while an episode has focus.
+  $effect(() => {
+    const claim = (event: Event) => {
+      if (episodeMenu) { event.preventDefault(); episodeMenu = null; return }
+      const ep = menuEpisodeOf(document.activeElement)
+      if (ep == null || document.querySelector('[data-nav-trap]')) return
+      event.preventDefault()
+      episodeMenu = { ep }
+    }
+    window.addEventListener(PAGE_OPTIONS_EVENT, claim)
+    return () => window.removeEventListener(PAGE_OPTIONS_EVENT, claim)
+  })
+  const MENU_ICON: Record<EpisodeMenuId, typeof Play> = {
+    play: Play, source: ListVideo, watched: CircleCheck, unwatched: EyeOff, clear: Eraser,
+    queue: ListPlus, download: Download, downloads: FolderDown, link: Link,
+  }
+  const menuGroups = $derived.by(() => {
+    const ep = episodeMenu?.ep
+    if (ep == null) return []
+    return episodeMenuRows({
+      watched: watchedThrough >= ep,
+      resumeAt: $positions[progressKey(media.id, ep)]?.pos ?? 0,
+      offline,
+      queue: $episodeQueueEnabled,
+      download: episodeDownloadAction(episodeDownloadState($downloads[keyFor(media.id, ep)])),
+      linkable: anilistIdOf(media) != null,
+    }).map((group) => group.map((row) => ({ ...row, icon: MENU_ICON[row.id], run: () => runEpisodeAction(row.id, ep) })))
+  })
+  const menuItems = $derived(menuGroups.flatMap((group, g) => group.map((row, i) => ({ label: row.label, icon: row.icon, divider: g > 0 && i === 0, run: row.run }))))
+  const sheetGroups = $derived<SheetGroup[]>(menuGroups.map((group) => ({ options: group.map((row) => ({ id: row.id, label: row.label, icon: row.icon, onselect: row.run })) })))
+  // The sheet's subtitle: the episode's title, unless hidden as a spoiler.
+  const sheetSubtitle = $derived.by(() => {
+    const ep = episodeMenu?.ep
+    return ep == null || ($hideSpoilers && watchedThrough < ep) ? undefined : meta[ep]?.title
+  })
+
+  function runEpisodeAction(id: EpisodeMenuId, ep: number) {
+    switch (id) {
+      case 'play': return tap(ep)
+      case 'source': if (!resolving) void playEpisode(media, ep, (s) => (playState = s), { forceManual: true }); return
+      case 'watched': markWatched(media, ep); return
+      case 'unwatched': return markUnwatched(ep)
+      case 'clear': return clearPosition(media.id, ep)
+      case 'queue': enqueueEpisode(media, ep); return notify(m.lists_queued_episode({ episode: numberLabel(ep) }))
+      case 'download': case 'downloads': pressEpisodeDownload(media, ep, $downloads[keyFor(media.id, ep)]); return
+      case 'link': if (copyToClipboard(`izumi://watch/${anilistIdOf(media)}/${ep}`)) notify(m.episode_menu_link_copied()); return
+    }
+  }
+  // The watched count drops to the episode before, here and on the trackers (as the list editor sets
+  // it), and the episode's saved spot goes so its bar empties.
+  function markUnwatched(ep: number) {
+    setLocalProgress(media, ep - 1)
+    void updateProgress(media, ep - 1, media.mediaListEntry?.status === 'REPEATING' ? 'REPEATING' : 'CURRENT')
+    clearPosition(media.id, ep)
+  }
+  // A short line at the bottom of the window after a menu pick that changes nothing on screen.
+  let menuNotice = $state('')
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined
+  function notify(text: string) {
+    h.success()
+    menuNotice = text
+    clearTimeout(noticeTimer)
+    noticeTimer = setTimeout(() => (menuNotice = ''), 1800)
+  }
+
   function countdown(sec?: number) {
     if (!sec) return ''
     const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60)
@@ -522,7 +623,9 @@
 {#snippet seasonLead()}<SeasonPicker entries={seasonList} variant="dropdown" inline />{/snippet}
 
 {#if total > 0}
-<div data-slot="detail.episodes" class="relative" bind:this={listRoot}>
+<!-- The right-click is caught here for every episode layout; the episodes inside are the controls. -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div data-slot="detail.episodes" class="relative" bind:this={listRoot} oncontextmenu={openEpisodeMenu}>
   {#if plan.gutter && aired > 0}
     <button type="button" data-focusable class="episode-order-flip" data-part="episodes.sort" data-variant="flip" data-dir={sortDir} onclick={flipSort}
             title={sortDir === 'asc' ? 'Show newest first' : 'Show oldest first'}
@@ -949,7 +1052,9 @@
           percent: episodeBarPercent($positions[progressKey(media.id, ep)], false, ep <= aired),
           resumeEpisode: ctaEpisode,
         })}
-        <button data-part="episode" data-variant="number" data-state={tile.kind} data-next={ep === ctaEpisode && ep <= aired || undefined} data-filler={fillerSet.has(ep) || undefined} data-focusable data-nav-id={ep === quickEpisode ? 'series-quick-episode' : undefined}
+        <button data-part="episode" data-variant="number" data-state={tile.kind} data-next={ep === ctaEpisode && ep <= aired || undefined} data-filler={fillerSet.has(ep) || undefined}
+                data-episode-menu={tile.playable && !selecting ? ep : undefined} data-hint-start={tile.playable && !selecting ? 'Options' : undefined}
+                data-focusable data-nav-id={ep === quickEpisode ? 'series-quick-episode' : undefined}
                 data-nav-up={ep === quickEpisode ? 'series-primary-action' : undefined}
                 disabled={!tile.playable} onpointerenter={() => intent(ep)} onfocus={() => intent(ep)}
                 onclick={(event) => { h.tap(); tap(ep, event) }}
@@ -982,6 +1087,7 @@
         {@const pct = episodeBarPercent($positions[progressKey(media.id, ep)], done, released)}
         <div
           data-part="episode" data-variant="row" data-state={stateOf(ep)} data-next={ep === ctaEpisode && ep <= aired || undefined} data-filler={filler || undefined}
+          data-episode-menu={released && !selecting ? ep : undefined} data-hint-start={released && !selecting ? 'Options' : undefined}
           data-focusable
           data-nav-id={ep === quickEpisode ? 'series-quick-episode' : undefined}
           data-nav-up={ep === quickEpisode ? 'series-primary-action' : undefined}
@@ -1077,6 +1183,22 @@
   {/if}
   </div>
 </div>
+{#if episodeMenu?.at}
+  <!-- Full-window box the menu is placed in, at the body so no transformed ancestor moves it. -->
+  <div use:portal use:navLayer={{ kind: 'episode-menu', onClose: closeEpisodeMenu }} bind:this={menuHost}
+       class="pointer-events-none fixed inset-0 z-[80]" onwheel={closeEpisodeMenu}>
+    {#if menuHost}<PlayerContextMenu part="episodes.menu" at={episodeMenu.at} root={menuHost} items={menuItems} onclose={closeEpisodeMenu} />{/if}
+  </div>
+{:else if episodeMenu}
+  <div use:portal>
+    <OptionsSheet title={m.episode_menu_title({ episode: numberLabel(episodeMenu.ep) })} subtitle={sheetSubtitle} groups={sheetGroups} onclose={closeEpisodeMenu} />
+  </div>
+{/if}
+{#if menuNotice}
+  <div use:portal role="status" class="pointer-events-none fixed inset-x-0 bottom-6 z-[80] flex justify-center">
+    <span class="rounded-full bg-neutral-900 px-4 py-2 text-sm font-semibold text-white shadow-2xl">{menuNotice}</span>
+  </div>
+{/if}
 {:else if next?.episode}
   <p class="text-sm text-muted-foreground">Episode 1 airing in {countdown(next.timeUntilAiring)}</p>
 {:else}

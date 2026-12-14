@@ -16,22 +16,25 @@
 </script>
 
 <script lang="ts">
-  // The desktop player's right-click menu. Plain HTML over the video like the bar's other popovers
-  // (the mpv picture shows through the transparent page; nothing here opens a native window).
-  // Every item runs the same handler as its control-bar button. Closes on a pick, a click outside
-  // and Escape (the overlay turns Escape into `player-menu-close` while a player menu is open).
+  // The desktop player's right-click menu, also the episode list's (`part="episodes.menu"`). Plain
+  // HTML over the video like the bar's other popovers (the mpv picture shows through the transparent
+  // page; nothing here opens a native window). Every item runs the same handler as its control-bar
+  // button. Closes on a pick, a click outside and Escape (the overlay turns Escape into
+  // `player-menu-close` while a player menu is open).
   import { placeContextMenu } from './context-menu-pos'
   import ChevronLeft from '@lucide/svelte/icons/chevron-left'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import Check from '@lucide/svelte/icons/check'
 
-  let { at, root, items, onclose }: {
+  let { at, root, items, onclose, part = 'player.menu' }: {
     /** The pointer, in client (screen) px. */
     at: { x: number; y: number }
     /** The player-sized element this menu is positioned in. */
     root: HTMLElement
     items: PlayerMenuItem[]
     onclose: () => void
+    /** The panel's theme part. Its rows stay `player.menu.item`. */
+    part?: 'player.menu' | 'episodes.menu'
   } = $props()
 
   let page = $state<PlayerMenuItem | null>(null)
@@ -53,7 +56,7 @@
 </script>
 
 <button type="button" tabindex="-1" class="pointer-events-auto fixed inset-0 z-20 cursor-default" onclick={onclose} aria-label="Close menu"></button>
-<div data-player-context-menu data-part="player.menu" data-variant="context" role="menu" bind:clientWidth={w} bind:clientHeight={h}
+<div data-player-context-menu data-part={part} data-variant="context" role="menu" bind:clientWidth={w} bind:clientHeight={h}
      class="pointer-events-auto absolute z-30 w-60 rounded-xl border border-white/10 bg-neutral-900 p-1.5 text-sm text-white shadow-2xl [transform:translateZ(0)] [will-change:transform]"
      style:left="{pos.left}px" style:top="{pos.top}px" style:visibility={w ? 'visible' : 'hidden'}>
   {#if page?.submenu}

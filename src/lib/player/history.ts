@@ -175,6 +175,8 @@ export function recordProgress(media: Media, episode: number) {
     ...progress,
     [media.id]: Math.max(progress[media.id] ?? 0, watchedEpisode),
   }))
+  // A count set by hand (setLocalProgress) wins over the rest until a later watch passes it.
+  manualProgressOverrides.update((all) => (all[media.id] != null && all[media.id] < watchedEpisode ? { ...all, [media.id]: watchedEpisode } : all))
   if (!get(saveLocalHistory)) return
   durableHistory.update((h) => {
     const prev = h[media.id]
