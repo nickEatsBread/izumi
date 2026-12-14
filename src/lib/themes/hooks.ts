@@ -298,7 +298,7 @@ export const THEME_HOOKS: Partial<Record<ThemeHookGroup, ThemeHook[]>> = {
     { name: 'episodes.count', kind: 'part', description: 'The episode count beside the heading.' },
     { name: 'episodes.range', kind: 'part', description: 'The range picker button in the toolbar (`paging: "dropdown"`).', states: ['data-open'] },
     { name: 'episodes.more', kind: 'part', description: 'The overflow button holding the controls the toolbar does not show.' },
-    { name: 'episodes.menu', kind: 'part', description: 'A menu opened from the episode controls: the overflow menu (a popover; a sheet on phones), the range list or the season list. It renders outside `detail.episodes`, at the end of the page, so select it directly rather than inside that slot.', states: ['data-variant'] },
+    { name: 'episodes.menu', kind: 'part', description: 'A menu opened from the episode controls: the overflow menu (a popover; a sheet on phones), the range list or the season list; or the right-click menu of an episode (`context`, its rows `player.menu.item`). It renders outside `detail.episodes`, at the end of the page, so select it directly rather than inside that slot.', states: ['data-variant'] },
     { name: 'episodes.seasons', kind: 'slot', description: 'The season picker above the episodes (`detail.episodes.seasons`); a `dropdown` in a heading-row toolbar takes the place of its heading. Its dropdown list is `episodes.menu` with `data-variant="seasons"`, which renders outside `detail.episodes`.', states: ['data-variant'] },
     { name: 'season', kind: 'part', description: 'One season: a chip, a poster or a list entry that opens that title.', states: ['data-active'] },
     { name: 'season.art', kind: 'part', description: 'The season cover (`posters`).' },

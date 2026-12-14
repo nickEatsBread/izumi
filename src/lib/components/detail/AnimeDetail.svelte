@@ -626,6 +626,8 @@
       if (!media) return
       if (optionsOpen) { event.preventDefault(); optionsOpen = false; return }
       if (showEditor || showLocalLists || document.querySelector('[data-nav-trap]')) return
+      // ☰ on an episode opens that episode's menu (EpisodeList).
+      if (document.activeElement?.closest('[data-episode-menu]')) return
       event.preventDefault()
       openOptions()
     }

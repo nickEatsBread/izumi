@@ -15,7 +15,8 @@ describe('player popups', () => {
     expect(seekbar).toMatch(/absolute top-1\/2 z-10 h-0\.5[^"]*\{segClass\[s\.type\]/)
     expect(controls).toContain('data-options-menu data-part="player.menu" data-variant="options" class="absolute bottom-full right-0 z-30 ')
     expect(controls).toContain('data-part="player.menu" data-variant="tracks" class="absolute bottom-full right-0 z-30 ')
-    expect(menu).toMatch(/data-part="player\.menu" data-variant="context"[^>]*class="pointer-events-auto absolute z-30 /)
+    expect(menu).toMatch(/data-part=\{part\} data-variant="context"[^>]*class="pointer-events-auto absolute z-30 /)
+    expect(menu).toContain("part = 'player.menu'")
   })
 
   it('close when a GIF recording starts or stops from them', () => {

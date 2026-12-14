@@ -7,7 +7,7 @@ const card = readFileSync(fileURLToPath(new URL('./EpisodeCard.svelte', import.m
 
 describe('episode Shift+click', () => {
   it('marks progress through the clicked episode instead of playing it', () => {
-    expect(list).toContain("import { markWatched } from '$lib/trackers'")
+    expect(list).toMatch(/import \{ markWatched\b[^}]*\} from '\$lib\/trackers'/)
     expect(list).toContain('if (event?.shiftKey) { markWatched(media, ep); return }')
   })
 
