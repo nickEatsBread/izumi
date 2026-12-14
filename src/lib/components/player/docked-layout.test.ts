@@ -42,7 +42,7 @@ describe('hide navigation while playing', () => {
     expect(overlay).toContain("const sidebarRail = $derived($shellNav === 'sidebar' && !$navHiddenForPlayback)")
     expect(overlay).toContain("style:left={docked ? (sidebarRail ? '3.5rem' : '0') : undefined}")
     expect(overlay).toContain('void sidebarRail')
-    expect(read('./Controls.svelte')).toContain("const playerLeft = $shellNav === 'sidebar' && !$navHiddenForPlayback && !$playerCoversWindow ? 3.5 : 0")
+    expect(read('./Controls.svelte')).toContain("const playerLeft = $derived($shellNav === 'sidebar' && !$navHiddenForPlayback && !$playerCoversWindow ? 3.5 : 0)")
     expect(layout).toContain('navHidden: $navHiddenForPlayback,')
   })
 })
@@ -207,6 +207,8 @@ describe('page-flow watch view', () => {
     expect(overlay).toContain("hideBack={hides('back')} hideTitle={hides('title')}")
     const controls = read('./Controls.svelte')
     expect(controls).toContain('{#if np.animeTitle && !hideTitle}')
-    expect(controls).toContain('{#if !gm && !hideBack}')
+    // macOS's bare titlebar arrow and the circle Back elsewhere both give way to the theme.
+    expect(controls).toContain('{#if macBack && !hideBack}')
+    expect(controls).toContain('{:else if !gm && !hideBack}')
   })
 })
