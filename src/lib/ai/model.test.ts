@@ -22,7 +22,7 @@ vi.mock('./protocols', async () => {
 })
 
 import { askForPlugin, askModel, PLUGIN_ASKS_PER_MINUTE } from './ask'
-import { builtinCatalogue, CATALOGUE_MAX_AGE_MS, CATALOGUE_URL, isChatModel, loadCatalogue, mergeModels, parseCatalogue, savedCatalogue, type CatalogueProvider } from './catalogue'
+import { builtinCatalogue, CATALOGUE_MAX_AGE_MS, CATALOGUE_URL, CATWALK_URL, isChatModel, loadCatalogue, mergeModels, parseCatalogue, savedCatalogue, type CatalogueProvider } from './catalogue'
 import { AiError } from './errors'
 import { addressName, clearModel, currentModel, modelChoices, modelSummary, pickCustomServer, pickProvider } from './model'
 import { aiApiKey, aiBaseUrl, aiModel, aiProtocol, aiProvider, aiProviderName } from '$lib/settings/ui'
@@ -41,6 +41,8 @@ const registry = () => ({
   beta: { id: 'beta', name: 'Beta', env: ['BETA_KEY'], npm: '@ai-sdk/anthropic', api: 'https://relay.example/anthropic/v1', models: { 'beta-9': { id: 'beta-9', modalities: { output: ['text'] } } } },
   google: { id: 'google', name: 'Gamma', env: ['GAMMA_KEY'], npm: '@ai-sdk/google', models: { 'gamma-flash': { id: 'gamma-flash', modalities: { output: ['text'] } }, 'gamma-tts': { id: 'gamma-tts', modalities: { output: ['audio'] } } } },
   delta: { id: 'delta', name: 'Delta', env: ['DELTA_KEY'], npm: '@ai-sdk/deepseek', api: 'https://delta.example/v1', models: {} },
+  // One the registry leaves to an SDK package of its own, and so says nothing of where it is.
+  lonely: { id: 'lonely', name: 'Lonely', env: ['LONELY_KEY'], npm: '@ai-sdk/lonely', doc: 'https://lonely.example/keys', models: { 'lonely-1': { id: 'lonely-1', modalities: { output: ['text'] } } } },
   attic: { id: 'attic', name: 'Attic', env: ['ATTIC_KEY'], npm: '@ai-sdk/amazon-bedrock', models: { 'attic-large': { id: 'attic-large', modalities: { output: ['text'] } } } },
   gateway: { id: 'gateway', name: 'Gateway', env: [], npm: 'ai-gateway-provider', models: {} },
   corner: { id: 'corner', name: 'Corner', env: [], npm: '@ai-sdk/openai-compatible', api: 'http://127.0.0.1:1337/v1', models: { 'corner-1': { id: 'corner-1', modalities: { output: ['text'] } } } },
@@ -50,7 +52,32 @@ const registry = () => ({
 })
 
 const byId = (id: string): CatalogueProvider => parseCatalogue(registry()).find((provider) => provider.id === id)!
+
+// A cut-down catwalk file: the shapes that matter, with made-up providers.
+const catwalk = () => [
+  // Places the provider the registry leaves to an SDK, and has a model of it the registry has not.
+  { id: 'lonely', name: 'Lonely', type: 'completions', api_endpoint: 'https://lonely.example/v1', api_key: '$LONELY_KEY', models: [{ id: 'lonely-2', name: 'Lonely 2', context_window: 8000 }, { id: 'lonely-1' }] },
+  // Alpha's service under another id and the same address: one model more, one the registry has retired.
+  { id: 'alpha-relay', name: 'Alpha Relay', type: 'completions', api_endpoint: 'https://alpha.example/v1/', api_key: '$ALPHA_KEY', models: [{ id: 'alpha-4' }, { id: 'alpha-2' }, { id: 'alpha-3' }] },
+  // Beta as the registry knows it, in the format the registry gives it, with a model more.
+  { id: 'beta', name: 'Beta', type: 'messages', api_endpoint: 'https://relay.example/anthropic/v1', api_key: '$BETA_KEY', models: [{ id: 'beta-10' }] },
+  // Behind a variable, so with no address: only its models can be joined, to the provider of the same name.
+  { id: 'anthropic', name: 'Anthropic', type: 'messages', api_endpoint: '$ANTHROPIC_API_ENDPOINT', api_key: '$ANTHROPIC_API_KEY', models: [{ id: 'claude-made-up' }] },
+  // The same provider as delta at another of its addresses, for a plan of its own.
+  { id: 'delta', name: 'Delta', type: 'completions', api_endpoint: 'https://delta.example/plan/v4', api_key: '$DELTA_KEY', models: [{ id: 'delta-1' }, { id: 'delta-r', type: 'responses' }] },
+  // A provider of catwalk's own, a server on this device that needs no key.
+  { id: 'solo', name: 'Solo', type: 'completions', api_endpoint: 'http://127.0.0.1:1444/v1', api_key: '', models: [{ id: 'solo-1' }] },
+  // A format izumi cannot ask.
+  { id: 'rapid', name: 'Rapid', type: 'responses', api_endpoint: 'https://rapid.example/v1', api_key: '$RAPID_KEY', models: [{ id: 'rapid-1' }] },
+]
+
 const answers = (status: number, body: unknown) => mocks.http.mockResolvedValue({ ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body) })
+/** Answers each address with its own body; one not named gets a 503. */
+const answersEach = (bodies: Record<string, unknown>) => mocks.http.mockImplementation(async (url: string) => {
+  const body = bodies[url]
+  return { ok: body !== undefined, status: body !== undefined ? 200 : 503, text: async () => JSON.stringify(body ?? 'busy') }
+})
+const both = () => answersEach({ [CATALOGUE_URL]: { alpha: registry().alpha }, [CATWALK_URL]: catwalk() })
 
 beforeEach(() => {
   mocks.http.mockReset()
@@ -108,8 +135,52 @@ describe('reading the model list', () => {
   })
 
   it('reads anything as a list, even one that is empty or not a list', () => {
-    expect(parseCatalogue(null)).toHaveLength(8)
-    expect(parseCatalogue({ nope: null, other: 'text' })).toHaveLength(8)
+    expect(parseCatalogue(null, null)).toHaveLength(8)
+    expect(parseCatalogue({ nope: null, other: 'text' }, 'text')).toHaveLength(8)
+    expect(parseCatalogue({}, {})).toHaveLength(8)
+    // Nothing comes of an entry with no name, or of one behind a variable that the registry does not place.
+    expect(parseCatalogue({}, [null, 'text', { id: 'nameless', type: 'completions' }, { id: 'nowhere', type: 'completions', api_endpoint: '$NOWHERE_API_ENDPOINT' }])).toHaveLength(8)
+  })
+
+  it('joins catwalk to models.dev, and the registry has the first say', () => {
+    const all = parseCatalogue(registry(), catwalk())
+    const joined = (id: string) => all.find((provider) => provider.id === id)!
+    // A provider the registry leaves to an SDK package is placed where catwalk says it is, under the
+    // registry's name and with where it says its keys are made, and with the models of both.
+    expect(joined('lonely')).toMatchObject({ name: 'Lonely', protocol: 'openai', baseUrl: 'https://lonely.example/v1', needsKey: true, doc: 'https://lonely.example/keys' })
+    expect(joined('lonely').models).toEqual([{ id: 'lonely-1' }, { id: 'lonely-2', name: 'Lonely 2', context: 8000 }])
+    // The same service under another id adds to the registry's entry, and makes no second one.
+    expect(all.filter((provider) => provider.baseUrl === 'https://alpha.example/v1')).toHaveLength(1)
+    expect(joined('alpha').name).toBe('Alpha')
+    // A model the registry has retired stays out, though catwalk still lists it. One it has yet to list comes in.
+    expect(joined('alpha').models.map((model) => model.id)).toEqual(['alpha-3', 'alpha-4', 'alpha-vision'])
+    expect(joined('beta').models.map((model) => model.id)).toEqual(['beta-10', 'beta-9'])
+    // The registry's address and format stand where catwalk has another for the same provider.
+    expect(joined('delta')).toMatchObject({ protocol: 'openai', baseUrl: 'https://delta.example/v1' })
+    expect(joined('delta').models.map((model) => model.id)).toEqual(['delta-1'])
+  })
+
+  it('offers a provider only catwalk has as catwalk has it, and the models of one it keeps behind a variable to the provider of that name', () => {
+    const all = parseCatalogue(registry(), catwalk())
+    // A server on this device needs no key, whatever a catalogue names.
+    expect(all.find((provider) => provider.id === 'solo')).toMatchObject({ name: 'Solo', protocol: 'openai', baseUrl: 'http://127.0.0.1:1444/v1', needsKey: false, models: [{ id: 'solo-1' }] })
+    expect(all.find((provider) => provider.id === 'anthropic')).toMatchObject({ protocol: 'anthropic', baseUrl: 'https://api.anthropic.com', needsKey: true, models: [{ id: 'claude-made-up' }] })
+  })
+
+  it('keeps out a format izumi cannot ask, and a model that answers only in another format than its provider', () => {
+    const all = parseCatalogue(registry(), catwalk())
+    const ids = all.map((provider) => provider.id)
+    expect(ids).not.toContain('rapid')
+    expect(ids).not.toContain('alpha-relay')
+    expect(all.find((provider) => provider.id === 'delta')?.models.map((model) => model.id)).not.toContain('delta-r')
+  })
+
+  it('is the well-known providers with catwalk’s own list when models.dev cannot be reached', () => {
+    // Nothing places the provider the registry leaves to an SDK, so it is not there. The rest are
+    // catwalk's, under its names and at its addresses, after the well-known ones.
+    expect(parseCatalogue({}, catwalk()).map((provider) => provider.id)).toEqual([
+      'openai', 'anthropic', 'google', 'xai', 'groq', 'mistral', 'ollama', 'lmstudio', 'alpha-relay', 'beta', 'delta', 'lonely', 'solo',
+    ])
   })
 })
 
@@ -140,26 +211,28 @@ describe('the models a service lists', () => {
 })
 
 describe('keeping the list on the device', () => {
-  it('is the built-in list on arrival when nothing was saved, and models.dev is not asked', async () => {
+  it('is the built-in list on arrival when nothing was saved, and no catalogue is asked', async () => {
     expect(await savedCatalogue()).toMatchObject({ from: 'builtin', at: 0 })
     expect(mocks.http).not.toHaveBeenCalled()
   })
 
-  it('is read on arrival from the device, whatever its age, without asking models.dev', async () => {
-    answers(200, { alpha: registry().alpha })
+  it('is read on arrival from the device, whatever its age, without asking either catalogue', async () => {
+    both()
     await loadCatalogue()
     const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3 * CATALOGUE_MAX_AGE_MS)
     mocks.http.mockClear()
     const copy = await savedCatalogue()
     expect(copy.from).toBe('registry')
     expect(copy.providers.map((provider) => provider.id)).toContain('alpha')
+    // What was kept of catwalk is joined to it on arrival too.
+    expect(copy.providers.map((provider) => provider.id)).toContain('solo')
     expect(mocks.http).not.toHaveBeenCalled()
-    // Over a day old, it is read again only once the provider list is opened.
+    // Over a day old, each is read again only once the provider list is opened.
     expect((await loadCatalogue()).from).toBe('registry')
-    expect(mocks.http).toHaveBeenCalledTimes(1)
+    expect(mocks.http.mock.calls.map((call) => call[0])).toEqual([CATALOGUE_URL, CATWALK_URL])
     clock.mockRestore()
   })
-  it('is the built-in list when models.dev cannot be reached and nothing was saved', async () => {
+  it('is the built-in list when no catalogue can be reached and nothing was saved', async () => {
     answers(503, 'busy')
     const list = await loadCatalogue()
     expect(list).toMatchObject({ from: 'builtin', at: 0 })
@@ -167,25 +240,26 @@ describe('keeping the list on the device', () => {
     expect(mocks.saved.size).toBe(0)
   })
 
-  it('reads it from models.dev through the pooled client, in the background lane, and keeps it', async () => {
-    answers(200, { alpha: registry().alpha })
+  it('reads both catalogues through the pooled client, in the background lane, and keeps a copy of each', async () => {
+    both()
     const list = await loadCatalogue()
     expect(list.from).toBe('registry')
-    expect(list.providers.map((provider) => provider.id)).toContain('alpha')
-    const [url, init] = mocks.http.mock.calls[0]
-    expect(url).toBe(CATALOGUE_URL)
-    expect(mocks.saved.get('catalogue')).toMatchObject({ at: expect.any(Number), from: 'registry' })
-    expect(init).toMatchObject({ background: true, headers: { Accept: 'application/json' } })
+    // models.dev's list, with catwalk's joined to it.
+    expect(list.providers.map((provider) => provider.id)).toEqual(expect.arrayContaining(['alpha', 'lonely', 'solo']))
+    const [[registryUrl, registryRead], [catwalkUrl, catwalkRead]] = mocks.http.mock.calls
+    expect([registryUrl, catwalkUrl]).toEqual([CATALOGUE_URL, CATWALK_URL])
+    for (const read of [registryRead, catwalkRead]) expect(read).toMatchObject({ background: true, headers: { Accept: 'application/json' } })
+    expect(mocks.saved.get('catalogue')).toMatchObject({ registry: { at: expect.any(Number) }, catwalk: { at: expect.any(Number) } })
   })
 
-  it('answers at once with a copy less than a day old, and reads again when asked', async () => {
+  it('answers at once with a copy less than a day old, and reads both again when asked', async () => {
     answers(200, { alpha: registry().alpha })
     await loadCatalogue()
     mocks.http.mockClear()
     expect((await loadCatalogue()).from).toBe('registry')
     expect(mocks.http).not.toHaveBeenCalled()
     await loadCatalogue({ force: true })
-    expect(mocks.http).toHaveBeenCalledTimes(1)
+    expect(mocks.http).toHaveBeenCalledTimes(2)
     expect(CATALOGUE_MAX_AGE_MS).toBe(24 * 60 * 60 * 1000)
   })
 
@@ -201,8 +275,41 @@ describe('keeping the list on the device', () => {
     mocks.http.mockClear()
     mocks.http.mockResolvedValue({ ok: false, status: 503, text: async () => 'busy' })
     expect((await loadCatalogue()).from).toBe('saved')
-    expect(mocks.http).toHaveBeenCalledTimes(1)
+    expect(mocks.http).toHaveBeenCalledTimes(2)
     clock.mockRestore()
+  })
+
+  it('still adds what catwalk has when models.dev cannot be reached and nothing of it was kept', async () => {
+    answersEach({ [CATWALK_URL]: catwalk() })
+    const list = await loadCatalogue()
+    expect(list).toMatchObject({ from: 'builtin', at: 0 })
+    // The well-known providers, with what catwalk adds to them.
+    expect(list.providers.map((provider) => provider.id)).toContain('solo')
+    expect(await savedCatalogue()).toMatchObject({ from: 'builtin' })
+  })
+
+  it('reads models.dev’s list when catwalk cannot be reached, and keeps its copy for another day', async () => {
+    both()
+    await loadCatalogue()
+    const readAt = (mocks.saved.get('catalogue') as { catwalk: { at: number } }).catwalk.at
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 2 * CATALOGUE_MAX_AGE_MS)
+    mocks.http.mockClear()
+    answersEach({ [CATALOGUE_URL]: { alpha: registry().alpha } })
+    const list = await loadCatalogue()
+    expect(list.from).toBe('registry')
+    // The copy of catwalk is used as it was.
+    expect(list.providers.map((provider) => provider.id)).toContain('solo')
+    expect((mocks.saved.get('catalogue') as { catwalk: { at: number } }).catwalk.at).toBe(readAt)
+    expect(mocks.http.mock.calls.map((call) => call[0])).toEqual([CATALOGUE_URL, CATWALK_URL])
+    clock.mockRestore()
+  })
+
+  it('reads a copy kept before catwalk was joined as models.dev’s list on its own', async () => {
+    mocks.saved.set('catalogue', { providers: parseCatalogue({ alpha: registry().alpha }), at: 123, from: 'registry' })
+    expect(await savedCatalogue()).toMatchObject({ at: 123, from: 'registry' })
+    both()
+    await loadCatalogue({ force: true })
+    expect(mocks.saved.get('catalogue')).toMatchObject({ registry: { at: expect.any(Number) }, catwalk: { at: expect.any(Number) } })
   })
 })
 
