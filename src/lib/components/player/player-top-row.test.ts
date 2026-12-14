@@ -42,6 +42,26 @@ describe('player top row', () => {
     expect(titlebar.match(/class="pointer-events-auto grid h-8 w-11/g)).toHaveLength(3)
   })
 
+  it('on macOS, makes Back a bare arrow on the traffic lights\' row, as Discord\'s titlebar has it', () => {
+    const controls = read('./Controls.svelte')
+    // Measured lights: Tahoe's end 71px in, centred 7.5px down; earlier releases' 64px and 11.5px.
+    expect(controls).toContain('const [lightsEnd, centre] = $macOSMajor >= 26 || $macOSMajor === 16 ? [71, 7.5] : [64, 11.5]')
+    expect(controls).toContain('const glyphLeft = $gifRecordingStart != null ? 120 : lightsEnd + 25')
+    expect(controls).toContain("return { left: `${glyphLeft - 6.6 - playerLeft * 16}px`, top: `${centre - 12}px` }")
+    // No container: no circle, no fill, just the 16px arrow.
+    const mac = controls.slice(controls.indexOf('{#if macBack && !hideBack}'), controls.indexOf('{:else if !gm && !hideBack}'))
+    expect(mac).toContain('class="pointer-events-auto absolute grid size-6 select-none place-items-center text-[#bebec3]')
+    expect(mac).toContain('<ArrowLeft size={16} strokeWidth={2.25} />')
+    expect(mac).not.toContain('rounded-full')
+    expect(mac).not.toContain('bg-')
+  })
+
+  it('keeps the circle Back off macOS, clear of the GIF indicator only while it records', () => {
+    const controls = read('./Controls.svelte')
+    expect(controls).toContain('if (!underTitlebar || !$isMacOS) return null')
+    expect(controls).toContain("const backInset = $derived(underTitlebar && !$isMacOS && $gifRecordingStart != null ? `${Math.max(1, 4 - playerLeft)}rem` : undefined)")
+  })
+
   it('never lays the titlebar leading slot over Back as a drag region', () => {
     const titlebar = read('../shell/Titlebar.svelte')
     // Back keeps the bar's 16px edge unless the slot holds something, so the empty slot (56px wide,

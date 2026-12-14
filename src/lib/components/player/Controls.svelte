@@ -57,7 +57,7 @@
   import { displayBinding, effectiveBinding, type HotkeyId } from '$lib/hotkeys'
   import { get } from 'svelte/store'
   import { fullscreen, toggleFullscreen, togglePictureInPicture, nowPlaying, nowPlayingUrl, nowPlayingStream, playerNotice, playerMenuOpen, playerSideSheetOpen, nowPlayingMedia, commentsOpen, subtitleNotice, onlineSubCandidates, torrentSubtitleState, lateSubtitleRevision, nextEpisodeReady, playerStatsOpen, playerSleep, playerAbLoop, gifRecordingStart, playbackRecovery, bumpPlayerOverlay, playerTopBarUnderTitlebar } from '$lib/player/session'
-  import { isMacOS, isMobile, isTv } from '$lib/platform'
+  import { isMacOS, isMobile, isTv, macOSMajor } from '$lib/platform'
   import { playerCoversWindow, shellNav, themePresentation } from '$lib/themes/runtime'
   import { navHiddenForPlayback } from '$lib/shell/chrome'
   import { resolvePlayerControls } from '$lib/themes/presentation'
@@ -193,15 +193,22 @@
   // readout, so while this bar is up the titlebar yields its pointer events and the bar carries
   // the window-drag strip instead.
   const underTitlebar = $derived(!gm && !$fullscreen && !$isMobile && !$isTv && ($shellNav !== 'top' || $playerCoversWindow || $navHiddenForPlayback))
-  // Keep Back clear of the titlebar's leading slot when the player starts at the window's left edge,
-  // but only while that slot holds something: macOS's traffic lights always, elsewhere the GIF
-  // indicator while recording. Otherwise Back keeps the bar's own 16px edge, as Navigator's does.
-  const backInset = $derived.by(() => {
-    if (!underTitlebar || (!$isMacOS && $gifRecordingStart == null)) return undefined
-    const slot = $isMacOS ? 7 : 3.5
-    const playerLeft = $shellNav === 'sidebar' && !$navHiddenForPlayback && !$playerCoversWindow ? 3.5 : 0
-    return `${Math.max(1, slot + 0.5 - playerLeft)}rem`
+  const playerLeft = $derived($shellNav === 'sidebar' && !$navHiddenForPlayback && !$playerCoversWindow ? 3.5 : 0)
+  // macOS: beside the traffic lights, Back is a bare arrow the size of the lights, centred on their row
+  // and 25px past the green one, as in Discord's titlebar. Measured with tao's (12, 10) inset: Tahoe's
+  // 14px lights end 71px in, centred 7.5px down; earlier releases' 12px lights end 64px in, 11.5px down.
+  // Tahoe reports 16 to a binary built against an older SDK.
+  const macBack = $derived.by(() => {
+    if (!underTitlebar || !$isMacOS) return null
+    const [lightsEnd, centre] = $macOSMajor >= 26 || $macOSMajor === 16 ? [71, 7.5] : [64, 11.5]
+    // While recording, the GIF chip fills the titlebar slot after the lights up to 104px.
+    const glyphLeft = $gifRecordingStart != null ? 120 : lightsEnd + 25
+    // The 16px arrow's glyph starts 6.6px into its 24px button.
+    return { left: `${glyphLeft - 6.6 - playerLeft * 16}px`, top: `${centre - 12}px` }
   })
+  // Elsewhere, keep Back clear of the titlebar's GIF indicator while it records at the window's left
+  // edge. Otherwise Back keeps the bar's own 16px edge, as Navigator's does.
+  const backInset = $derived(underTitlebar && !$isMacOS && $gifRecordingStart != null ? `${Math.max(1, 4 - playerLeft)}rem` : undefined)
   $effect(() => {
     if (!underTitlebar) return
     playerTopBarUnderTitlebar.set(true)
@@ -1097,12 +1104,19 @@
     <!-- Same reasoning as the bottom bar: this bar spans the full width for the sake of one Back
          button, so leaving it pointer-events-auto made the entire top of the video a click-to-pause
          dead zone. The button and the 32px drag strip opt back in; the rest falls through. -->
-    <div data-part="player.top" data-gm-bar class="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-4 bg-gradient-to-b from-black/70 to-transparent {gm ? 'px-8 py-6' : 'px-4 pb-3 pt-2'}"
+    <div data-part="player.top" data-gm-bar class="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-4 bg-gradient-to-b from-black/70 to-transparent {gm ? 'px-8 py-6' : 'px-4 pb-3 pt-2'} {macBack ? 'h-14' : ''}"
          style:padding-left={backInset}>
       {#if underTitlebar}
         <div data-tauri-drag-region class="pointer-events-auto absolute inset-x-0 top-0 h-8"></div>
       {/if}
-      {#if !gm && !hideBack}
+      {#if macBack && !hideBack}
+        <!-- Discord's macOS titlebar arrow: no container, its measured #bebec3, white on hover. -->
+        <button data-part="button" data-variant="ghost" data-control="back" data-focusable onclick={onclose} aria-label="Back" title="Back"
+                style:left={macBack.left} style:top={macBack.top}
+                class="pointer-events-auto absolute grid size-6 select-none place-items-center text-[#bebec3] transition-colors duration-[120ms] ease-[cubic-bezier(.23,1,.32,1)] hover:text-white">
+          <ArrowLeft size={16} strokeWidth={2.25} />
+        </button>
+      {:else if !gm && !hideBack}
         <!-- Navigator's Back: a 36px filled near-black circle with a 20px white arrow and no label; the
              hover lightens it on Navigator's 120ms ease-out. -->
         <button data-part="button" data-variant="ghost" data-control="back" data-focusable onclick={onclose} aria-label="Back" title="Back"

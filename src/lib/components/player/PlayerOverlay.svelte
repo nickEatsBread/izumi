@@ -66,7 +66,7 @@
   import { readGmOsdTheme, type GmOsdTheme } from '$lib/player/theme-gm-osd'
   import { motion } from '$lib/motion/gm-motion'
   import { deckWebviewZoom } from '$lib/deck/webview-zoom'
-  import { effectiveBinding, findHotkey, playerHotkeyEligible } from '$lib/hotkeys'
+  import { effectiveBinding, findHotkey, isModifierOnly, playerHotkeyEligible } from '$lib/hotkeys'
   import StatsOverlay from './StatsOverlay.svelte'
   import P2PStatusOverlay from './P2PStatusOverlay.svelte'
   import Spinner from '$lib/components/Spinner.svelte'
@@ -571,6 +571,8 @@
   const HOLD_MODIFIERS: Record<string, 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'> = {
     shift: 'shiftKey', ctrl: 'ctrlKey', alt: 'altKey', meta: 'metaKey',
   }
+  /** Two modifiers down make a chord such as ⌘⇧4, never a hold. */
+  const modifiersDown = (e: KeyboardEvent | PointerEvent) => Object.values(HOLD_MODIFIERS).filter((flag) => e[flag]).length
   async function engageHoldSpeed(key: string) {
     // Casting hands the clock to the receiver; its speed is not ours to change.
     if (heldSpeed || remoteCastOwnsPlayback || !$playing) return
@@ -2029,8 +2031,9 @@
     // focus onto the chrome (the back button, the sidebar logo) while the video plays.
     const onKeyCapture = (e: KeyboardEvent) => {
       // A held modifier whose keyup went elsewhere (the on-screen keyboard took it) shows up as a
-      // later keydown without it. Put the speed back instead of staying at 2×.
-      if (heldSpeed && holdModifier && !e[holdModifier]) releaseHoldSpeed()
+      // later keydown without it. Put the speed back instead of staying at 2×. A second modifier makes
+      // it a chord: macOS's ⌘⇧4 screenshot crosshair swallows Shift's keyup and never blurs the window.
+      if (heldSpeed && holdModifier && (!e[holdModifier] || modifiersDown(e) > 1)) releaseHoldSpeed()
       // A focused text field (e.g. the "Search subtitles…" box) OWNS every key. Otherwise typing a
       // language like "spa[n]ish" / "ja[p]anese" fires n→next / p→prev — which re-resolves the
       // episode and pops the source picker ("change source search") — plus f→fullscreen, space/k→pause.
@@ -2070,7 +2073,7 @@
         else if (get(fullscreen)) exitFullscreen()
       }
       else if (action === 'playerPlayPause') togglePlayback()
-      else if (action === 'playerHoldSpeed') { if (!e.repeat) void engageHoldSpeed(e.key) }
+      else if (action === 'playerHoldSpeed') { if (!e.repeat && !(isModifierOnly(e) && modifiersDown(e) > 1)) void engageHoldSpeed(e.key) }
       else if (action === 'playerFrameBack') stepFrame(-1)
       else if (action === 'playerFrameForward') stepFrame(1)
       else if (action === 'playerSeekBack') (gmMode ? quietDpadSeekTo : seekTo)(transportPos - get(seekDuration))
@@ -2118,6 +2121,10 @@
     const onKeyUp = (e: KeyboardEvent) => { if (heldKey !== null && e.key === heldKey) releaseHoldSpeed() }
     window.addEventListener('keyup', onKeyUp, true)
     window.addEventListener('blur', releaseHoldSpeed)
+    // A keyup that never arrives and no blur either (macOS: a system shortcut, or mpv's view taking the
+    // keyboard) leaves no key to notice it, but the next mouse move carries the real modifier state.
+    const onPointerMove = (e: PointerEvent) => { if (heldSpeed && holdModifier && !e[holdModifier]) releaseHoldSpeed() }
+    window.addEventListener('pointermove', onPointerMove, true)
     const recoveryTimer = setInterval(() => {
       if (!$playing || recoveryBusy) return
       const directP2p = !!$nowPlayingStream.infoHash
@@ -2187,6 +2194,7 @@
       window.removeEventListener('keydown', onKeyCapture, true)
       window.removeEventListener('keyup', onKeyUp, true)
       window.removeEventListener('blur', releaseHoldSpeed)
+      window.removeEventListener('pointermove', onPointerMove, true)
       clearInterval(recoveryTimer)
       clearTimeout(hideT)
       clearTimeout(quietPadSeekT)
