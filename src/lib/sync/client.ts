@@ -363,12 +363,21 @@ export function receiveManualSnapshot(snapshot: ManualDevice) {
 
 let initialized = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
+let timerDue = 0;
 let writing = false;
+// Playback saves its position every 5 s and every push rewrites the whole watch payload, so
+// position ticks wait this long. Any other change still pushes after 1.5 s and carries them.
+const POSITION_PUSH_MS = 60_000;
 
-function scheduleWatchPush() {
+function scheduleWatchPush(delay = 1500) {
+  const due = Date.now() + delay;
+  // Never postpone a push that is already due sooner.
+  if (timer !== undefined && timerDue <= due) return;
   clearTimeout(timer);
+  timerDue = due;
   timer = setTimeout(async () => {
-    if (writing) return scheduleWatchPush();
+    timer = undefined;
+    if (writing) return scheduleWatchPush(delay);
     writing = true;
     try {
       await pushWatchProgress();
@@ -377,7 +386,7 @@ function scheduleWatchPush() {
     } finally {
       writing = false;
     }
-  }, 1500);
+  }, delay);
 }
 
 /** Start automatic watch sync once for the app lifetime. */
@@ -391,7 +400,7 @@ export function initDeviceSync() {
     if (primed && !trackersOwnProgress()) scheduleWatchPush();
   });
   durablePositions.subscribe(() => {
-    if (primed) scheduleWatchPush();
+    if (primed) scheduleWatchPush(POSITION_PUSH_MS);
   });
   sourceOrigins.subscribe(() => {
     if (primed) scheduleWatchPush();
