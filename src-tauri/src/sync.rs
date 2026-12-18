@@ -20,10 +20,17 @@ use iroh::{
     protocol::{AcceptError, ProtocolHandler, Router},
     Endpoint, EndpointAddr, EndpointId, RelayMode, RelayUrl, SecretKey, TransportAddr, Watcher,
 };
-use iroh_blobs::{api::blobs::Blobs, store::fs::FsStore, BlobsProtocol, ALPN as BLOBS_ALPN};
+use iroh_blobs::{
+    api::blobs::Blobs,
+    store::{
+        fs::{options::Options as BlobStoreOptions, FsStore},
+        GcConfig,
+    },
+    BlobsProtocol, ALPN as BLOBS_ALPN,
+};
 use iroh_docs::{
     api::{protocol::ShareMode, Doc},
-    engine::{LiveEvent, SyncEvent},
+    engine::{LiveEvent, ProtectCallbackHandler, SyncEvent},
     protocol::Docs,
     store::Query,
     AuthorId, DocTicket, ALPN as DOCS_ALPN,
@@ -43,6 +50,7 @@ use tokio::{
 // Iroh already replicates records as content-addressed blobs. Match the cloud multipart ceiling
 // so switching providers does not strand an otherwise supported large library.
 const MAX_PAYLOAD_BYTES: usize = 32 * 1024 * 1024;
+const BLOB_GC_INTERVAL: Duration = Duration::from_secs(60);
 const MAX_PAIR_FRAME_BYTES: usize = 64 * 1024;
 // Watch Together has its own ephemeral transport. Never admit room records into
 // the persistent Device Sync document.
@@ -824,6 +832,29 @@ async fn read_frame<R: AsyncRead + Unpin, T: DeserializeOwned>(reader: &mut R) -
     Ok(serde_json::from_slice(&payload)?)
 }
 
+/// Every write replaces a doc entry but leaves its old content blob behind. Without GC those pile
+/// up forever (a full watch payload per position save filled whole disks), so the store collects
+/// anything no doc entry references any more.
+async fn open_docs(
+    root: &Path,
+    endpoint: &Endpoint,
+    gossip: &Gossip,
+    gc_interval: Duration,
+) -> Result<(FsStore, Docs)> {
+    let (protect, add_protected) = ProtectCallbackHandler::new();
+    let mut options = BlobStoreOptions::new(root);
+    options.gc = Some(GcConfig {
+        interval: gc_interval,
+        add_protected: Some(add_protected),
+    });
+    let store = FsStore::load_with_opts(root.join("blobs.db"), options).await?;
+    let docs = Docs::persistent(root.to_path_buf())
+        .protect_handler(protect)
+        .spawn(endpoint.clone(), (*store).clone(), gossip.clone())
+        .await?;
+    Ok((store, docs))
+}
+
 impl SyncRuntime {
     async fn new(root: PathBuf, app: AppHandle) -> Result<Self> {
         tokio::fs::create_dir_all(&root).await?;
@@ -840,10 +871,7 @@ impl SyncRuntime {
         let pairing = Arc::new(PairingHub::new(app, endpoint.id()));
         let nearby_discovery = start_nearby_discovery(endpoint.clone(), pairing.clone()).await?;
         let gossip = Gossip::builder().spawn(endpoint.clone());
-        let store = FsStore::load(&root).await?;
-        let docs = Docs::persistent(root.clone())
-            .spawn(endpoint.clone(), (*store).clone(), gossip.clone())
-            .await?;
+        let (store, docs) = open_docs(&root, &endpoint, &gossip, BLOB_GC_INTERVAL).await?;
         let router = Router::builder(endpoint.clone())
             .accept(BLOBS_ALPN, BlobsProtocol::new(&store, None))
             .accept(GOSSIP_ALPN, gossip)
@@ -1705,6 +1733,48 @@ mod tests {
     fn the_two_pairing_windows_advertise_different_modes() {
         assert_ne!(NearbyMode::Open, NearbyMode::Adopt);
         assert_ne!(NearbyMode::Open.as_str(), NearbyMode::Adopt.as_str());
+    }
+
+    #[tokio::test]
+    async fn blob_gc_drops_replaced_content_and_keeps_live_entries() {
+        let root = std::env::temp_dir().join(format!("izumi-sync-gc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let endpoint = Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .relay_mode(RelayMode::Disabled)
+            .bind()
+            .await
+            .unwrap();
+        let gossip = Gossip::builder().spawn(endpoint.clone());
+        let (store, docs) = open_docs(&root, &endpoint, &gossip, Duration::from_millis(200))
+            .await
+            .unwrap();
+        let author = docs.author_create().await.unwrap();
+        let doc = docs.create().await.unwrap();
+        // Big enough to live in its own data file rather than inline in blobs.db.
+        let key = b"watch/device".to_vec();
+        let old = doc
+            .set_bytes(author, key.clone(), vec![1u8; 64 * 1024])
+            .await
+            .unwrap();
+        let live = doc
+            .set_bytes(author, key, vec![2u8; 64 * 1024])
+            .await
+            .unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while store.blobs().has(old).await.unwrap() {
+            assert!(
+                Instant::now() < deadline,
+                "replaced blob was never collected"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(store.blobs().has(live).await.unwrap());
+
+        endpoint.close().await;
+        drop((doc, docs, store));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]
