@@ -1,4 +1,5 @@
 import { phttp } from '$lib/net/http'
+import { shareComments, sourceComments } from '$lib/comments/source'
 import { isNotice, isUncached, type Stream, type StreamSort } from './parse'
 import { fetchManifest, acceptsStreamId, peekManifest } from './manifest'
 import { addonOriginId } from './sources'
@@ -43,6 +44,16 @@ export async function getStreams(
 }
 
 export interface AddonStreams { streams: Stream[]; total: number }
+
+/** A stream without the `izumi` block its add-on wrote, which carries nothing for izumi once its
+ *  comments are read (`izumi.comments`, kept as `__comments`). A stream that wrote none is returned
+ *  as it is. */
+function sourceCommentsOf(stream: Stream): Stream {
+  if (!('izumi' in stream)) return stream
+  const { izumi, ...rest } = stream as Stream & { izumi?: unknown }
+  const comments = sourceComments(izumi && typeof izumi === 'object' ? (izumi as { comments?: unknown }).comments : undefined, rest.__addonName ?? '')
+  return comments ? { ...rest, __comments: comments } : rest
+}
 
 // A deliberate play-intent prefetch is short-lived because addon URLs can carry expiring tokens.
 // Keep the full in-flight promise so a click can join the exact HTTP request hover/focus started,
@@ -197,7 +208,7 @@ export async function fetchAddonStreams(
       ) && !isNotice(s)))
       // An add-on's "no results yet" placeholder is not a torrent: counting it told a viewer of a
       // just-aired episode that sources were found but none were usable.
-      return { streams: usable, total: all.filter((s) => !isNotice(s)).length }
+      return { streams: shareComments(usable.map(sourceCommentsOf)), total: all.filter((s) => !isNotice(s)).length }
     } catch { return { streams: [], total: 0 } }
   })()
 

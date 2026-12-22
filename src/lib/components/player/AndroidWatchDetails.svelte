@@ -14,6 +14,11 @@
   import { isDiscussAnimeEmbed, loadDiscussAnimeEmbedTheme } from '$lib/comments/embed-theme'
   import { hideSpoilers } from '$lib/settings/ui'
   import { localHistory, sessionProgress } from '$lib/player/history'
+  import { nowPlayingStream } from '$lib/player/session'
+  import { agreeToEmbed, agreedEmbedOrigins, embedAgreed, embedOrigin } from '$lib/comments/embed'
+  import { ownThread } from '$lib/comments/own'
+  import { OWN_COMMENTS_ID } from '$lib/comments/source'
+  import { m } from '$lib/paraglide/messages.js'
   import { getExternalTrackerProgress } from '$lib/trackers'
   import { playEpisodeFromWatchPage, type PlayState } from '$lib/stremio/play'
   import MessageSquare from '@lucide/svelte/icons/message-square'
@@ -22,6 +27,7 @@
   import SkipBack from '@lucide/svelte/icons/skip-back'
   import SkipForward from '@lucide/svelte/icons/skip-forward'
   import ArrowBigUp from '@lucide/svelte/icons/arrow-big-up'
+  import ExternalLink from '@lucide/svelte/icons/external-link'
 
   type Tab = 'comments' | 'episodes' | 'related'
 
@@ -128,11 +134,28 @@
       if (key !== discussionKey) return
       threads = value
       commentsLoading = false
-      if (!tabTouched) active = preferredMobileDiscussion(value) ? 'comments' : 'episodes'
+      // The stream's own comments are a discussion too, so finding none of the usual ones is no
+      // reason to leave the comments.
+      if (!tabTouched) active = preferredMobileDiscussion(value, own) ? 'comments' : 'episodes'
     }
     fetchDiscussion(media, ep, applyThreads).then(applyThreads)
   })
-  const discussion = $derived(preferredMobileDiscussion(threads))
+  // The comments the playing stream's own source brings with it. They come with the stream, so they
+  // can arrive after this page has already shown the usual ones: `nowPlayingStream` is replaced on
+  // every load, and the discussion below follows it.
+  const own = $derived(ownThread($nowPlayingStream?.comments))
+  $effect(() => {
+    // They can also arrive after the usual ones were looked for and none were found: the page had
+    // then moved to the episodes, and moves back unless the viewer chose a tab meanwhile.
+    if (!own || tabTouched || active === 'comments') return
+    active = 'comments'
+  })
+  const discussion = $derived(preferredMobileDiscussion(threads, own))
+  // Those comments are that site's page when they are a frame. It loads from its origin once the
+  // viewer has agreed to that origin (comments/embed.ts), and nothing is asked of it before. The
+  // thread is known by the id it carries, never by the object.
+  const ownNeedsOk = $derived(!!own?.embedUrl && discussion?.thread.id === OWN_COMMENTS_ID && !embedAgreed($agreedEmbedOrigins, own.embedUrl))
+  const ownEmbedFrom = $derived(own?.embedUrl ? embedOrigin(own.embedUrl) ?? '' : '')
   // The string, not the object: `preferredMobileDiscussion` builds a fresh object from every
   // threads update, and the discussion is applied twice per episode (fast result, then the full
   // one). Keyed on the object, the height reset below fired on the second pass — after the loader
@@ -453,6 +476,18 @@
       <div class:hidden={active !== 'comments'}>
         {#if commentsLoading && !discussion}
           <div class="space-y-2">{#each Array.from({ length: 4 }) as _}<div class="skeloader h-20 rounded-xl"></div>{/each}</div>
+        {:else if ownNeedsOk}
+          <!-- Not in the page until the viewer says so, so nothing has been asked of that site. -->
+          <div class="rounded-xl bg-white/[0.05] px-3 py-2" data-part="comments.embedAsk">
+            <h2 class="py-2 text-base font-bold">{m.comments_embed_ask({ origin: ownEmbedFrom })}</h2>
+            <p class="pb-1 text-sm text-white/75">{m.comments_embed_ask_body()}</p>
+            <div class="flex flex-wrap gap-2 py-2">
+              <button onclick={() => own?.embedUrl && agreeToEmbed(own.embedUrl)}
+                      class="rounded-lg bg-white px-4 py-2 text-sm font-bold text-black">{m.comments_embed_allow()}</button>
+              <button onclick={() => chooseTab('episodes')}
+                      class="rounded-lg bg-white/10 px-4 py-2 text-sm font-bold text-white/85">{m.comments_embed_decline()}</button>
+            </div>
+          </div>
         {:else if discussion?.kind === 'disqus'}
           {#if commentsLoading}
             <div class="mb-2 h-1 overflow-hidden rounded-full bg-white/[0.08]"><div class="bar-loader h-full w-full"></div></div>
@@ -464,6 +499,27 @@
             style:height={`${disqusHeight}px`}
             class="min-h-[30rem] w-full border-0 bg-[#0e0e0e] transition-opacity duration-200 {commentsLoading ? 'opacity-40' : ''}"
             sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-popups-to-escape-sandbox"></iframe>
+        {:else if discussion?.kind === 'embed'}
+          <!-- A page of another site cannot report its height, so the frame keeps one of its own and
+               scrolls inside. -->
+          <iframe title="Episode comments" src={discussion.embedSrc}
+            class="h-[32rem] w-full rounded-xl border-0 bg-[#0e0e0e]"
+            sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-popups-to-escape-sandbox"></iframe>
+        {:else if discussion?.kind === 'own'}
+          <article class="rounded-xl bg-white/[0.05] px-3 py-2">
+            <h2 class="py-2 text-base font-bold">{discussion.thread.title}</h2>
+            {#if discussion.thread.comments?.length}
+              <div class="divide-y divide-white/[0.06]">
+                {#each discussion.thread.comments as comment (comment.id)}{@render commentTree(comment, 0)}{/each}
+              </div>
+            {/if}
+            {#if discussion.thread.url}
+              <button onclick={() => openUrl(discussion.thread.url!)}
+                      class="my-2 inline-flex items-center gap-1 rounded-lg bg-white/10 px-3 py-1.5 text-sm font-bold text-white/85">
+                {m.comments_open_thread()}<ExternalLink size={12} />
+              </button>
+            {/if}
+          </article>
         {:else if discussion?.kind === 'reddit'}
           <article class="rounded-xl bg-white/[0.05] px-3 py-2">
             <h2 class="py-2 text-base font-bold">{discussion.thread.title}</h2>

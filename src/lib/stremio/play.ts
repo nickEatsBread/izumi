@@ -3508,6 +3508,7 @@ export async function playStream(
         previewUrl: stream.__previewUrl,
         skip: stream.__skip,
         rating: stream.__rating,
+        comments: stream.__comments,
       })
       spriteKey.set(stream.infoHash ?? `${media.id}-${episode ?? 0}`)
       recordPlaybackIdentity({ media, episode, stream: recoveryOriginal })
@@ -3612,6 +3613,7 @@ export async function playStream(
           })),
           skip: stream.__skip,
           rating: stream.__rating,
+          comments: stream.__comments,
         })
         await startMpvEvents()
         if (await abandonIfStale()) return
@@ -3849,6 +3851,7 @@ export async function playStream(
       })),
       skip: stream.__skip,
       rating: stream.__rating,
+      comments: stream.__comments,
     })
     // alang/slang drive mpv's preferred-language track auto-selection.
     const embedStartedAt = performance.now()

@@ -1,11 +1,23 @@
+import { isDisqusEmbed } from './embed'
 import type { DiscussionThread } from './types'
 
 export type MobileDiscussion =
+  | { kind: 'own'; thread: DiscussionThread }
   | { kind: 'disqus'; thread: DiscussionThread; embedSrc: string }
+  /** A page of the stream's own source that shows its comments, framed as it is. */
+  | { kind: 'embed'; thread: DiscussionThread; embedSrc: string }
   | { kind: 'reddit'; thread: DiscussionThread }
 
 /** Android's inline watch page deliberately keeps the source policy small and predictable. */
-export function preferredMobileDiscussion(threads: DiscussionThread[]): MobileDiscussion | null {
+export function preferredMobileDiscussion(threads: DiscussionThread[], own?: DiscussionThread): MobileDiscussion | null {
+  // The playing stream's own comments come first: they belong to what the viewer is watching.
+  if (own?.embedUrl) {
+    return isDisqusEmbed(own.embedUrl)
+      ? { kind: 'disqus', thread: own, embedSrc: mobileEmbedSrc(own.embedUrl, true) }
+      : { kind: 'embed', thread: own, embedSrc: own.embedUrl }
+  }
+  if (own?.comments?.length) return { kind: 'own', thread: own }
+
   const disqus = threads.find((thread) => thread.source === 'Disqus' && !!thread.embedUrl)
   if (disqus?.embedUrl) return { kind: 'disqus', thread: disqus, embedSrc: mobileEmbedSrc(disqus.embedUrl) }
 
@@ -119,12 +131,14 @@ export function decideEmbedGestureOwner(state: {
   return { owner: 'page', pending, armed: true }
 }
 
-/** A bare disqus.com inner iframe needs Izumi's same-origin embed.js loader to render. */
-export function mobileEmbedSrc(embed: string): string {
+/** A bare disqus.com inner iframe needs Izumi's same-origin embed.js loader to render. `plain` leaves
+ *  out the loader's reactions strip, for a forum that is not the one the strip belongs to. */
+export function mobileEmbedSrc(embed: string, plain = false): string {
   try {
     const url = new URL(embed, globalThis.location?.origin ?? 'https://izumi.invalid')
     if (url.pathname === '/disqus-embed.html') {
       url.searchParams.set('izumi_expand', '1')
+      if (plain) url.searchParams.set('izumi_plain', '1')
       return `${url.pathname}?${url.searchParams.toString()}`
     }
     if (url.hostname === 'disqus.com' && url.pathname.startsWith('/embed/comments')) {
@@ -134,6 +148,7 @@ export function mobileEmbedSrc(embed: string): string {
         if (value != null) out.set(key, value)
       }
       out.set('izumi_expand', '1')
+      if (plain) out.set('izumi_plain', '1')
       return `/disqus-embed.html?${out.toString()}`
     }
     return url.toString()

@@ -30,6 +30,42 @@ or an `izumi://store/add?url=…` link. One list of stores serves all three page
 Plugins page shows its themes on the Themes page, and the other way round. Stores are trusted on first
 use, or by the Ed25519 key a store declares and signs its index with (`store.json.sig`).
 
+## A source's own comments
+
+A source whose site has comments on its videos can bring them with its streams. The player's
+discussion panel shows them first and opens on them; the usual threads stay one tab away. A source
+that brings none changes nothing. The block goes in a stream's `izumi` object, which a source catalog,
+a Stremio add-on and a direct video source may each send:
+
+```json
+"izumi": { "comments": {
+  "title": "Episode 4",
+  "url": "https://watch.example.com/show/4#comments",
+  "embedUrl": "https://watch.example.com/embed/comments/4",
+  "count": 42,
+  "comments": [
+    { "id": "c1", "author": "viewer_one", "body": "Plain text.", "score": 12, "createdAt": 1765000000000,
+      "url": "https://watch.example.com/c1",
+      "replies": [ { "id": "c2", "author": "viewer_two", "body": "A reply." } ] }
+  ]
+} }
+```
+
+- **Comments are plain text.** izumi has no HTML sanitizer, so it keeps `id`, `author`, `body`,
+  `score`, `createdAt` (unix milliseconds, or seconds) and `url`, and draws them itself: never markup,
+  never an image. It keeps at most 50 comments at each level and 150 with their replies, four levels
+  deep, with a body of 4,000 characters, and drops any without text.
+- **`url`** is the thread's page on the source's site. **Open thread** opens it in the browser.
+- **`embedUrl`** is a page of the source's that shows the comments on its own. The panel shows it in
+  a frame after asking once per origin: it names the origin, and nothing is requested from it before
+  the OK. The panel shows one frame at a time, so a frame takes the place of the usual embeddable
+  thread. A Disqus thread is given as Disqus' own frame address
+  (`https://disqus.com/embed/comments/?f=…&t_i=…&t_u=…&t_t=…`), which izumi shows through its loader.
+- Every address must be https, with no credentials in it.
+- A source that answers with several streams for one episode need not repeat the block. izumi takes
+  the first stream's, so the comments show whichever of them plays.
+- An extension written for another app's format has nowhere to put the block.
+
 ## Plugins in a store
 
 A plugin entry pins its `plugin.json`, which pins its code:
@@ -173,6 +209,7 @@ and the pack format (`src/lib/packs/format.ts`). Change the rule here first, the
 | Installing an entry (themes, plugins and packs hand off to their own pages) | `src/lib/store/install.ts` |
 | Plugin format, install and sandbox | `src/lib/plugins/` |
 | A plugin asking the AI model the viewer set up (Plugin API 4) | `src/lib/plugins/ai.ts`, `src/lib/plugins/host.ts`, `src/lib/ai/` |
+| The comments a stream's source brings with it (`izumi.comments`) and the OK a frame of them needs | `src/lib/comments/source.ts`, `src/lib/comments/embed.ts`, `src/lib/comments/own.ts` |
 | Plugins page | `src/routes/app/settings/plugins/+page.svelte`, `src/lib/components/plugins/` |
 | Package origins | `src/lib/store/origins.ts` |
 | Pack format, review and setup | `src/lib/packs/`, `src/lib/components/packs/PackFlow.svelte`, `src/routes/app/pack/` |

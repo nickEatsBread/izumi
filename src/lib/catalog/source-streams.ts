@@ -4,6 +4,7 @@ import { sourceSkipSegments } from '$lib/stremio/skip-segments'
 import type { Media } from '$lib/anilist/types'
 import { title } from '$lib/anilist/media'
 import { invokeNativeHttp, phttp } from '$lib/net/http'
+import { shareComments, sourceComments } from '$lib/comments/source'
 import { listenSafe } from '$lib/util/listen'
 import type { Stream, StreamRating } from '$lib/stremio/parse'
 import { videoSourceToStream, type SnVideoSource } from '$lib/stremio/onlinestream'
@@ -35,6 +36,8 @@ export function sourceStream(raw: unknown, base: string, provider: string, packa
   // The source's own intro, recap and credits markers, checked before the player sees them.
   const skip = sourceSkipSegments(extras?.skip)
   const rating = sourceRating(extras?.rating)
+  // The episode's own comments from the source's site, for the discussion panel.
+  const comments = sourceComments(extras?.comments, provider)
   if (extras?.onlinestream === true) {
     const headers = Object.fromEntries(Object.entries(record(extras.headers) ?? {}).filter(([, header]) => typeof header === 'string')) as Record<string, string>
     return {
@@ -42,6 +45,7 @@ export function sourceStream(raw: unknown, base: string, provider: string, packa
       ...(progressUrl ? { __progressUrl: progressUrl } : {}),
       ...(skip.length ? { __skip: skip } : {}),
       ...(rating ? { __rating: rating } : {}),
+      ...(comments ? { __comments: comments } : {}),
     }
   }
   const { izumi: _izumi, ...stream } = value
@@ -53,6 +57,7 @@ export function sourceStream(raw: unknown, base: string, provider: string, packa
     ...(progressUrl ? { __progressUrl: progressUrl } : {}),
     ...(skip.length ? { __skip: skip } : {}),
     ...(rating ? { __rating: rating } : {}),
+    ...(comments ? { __comments: comments } : {}),
   }
 }
 
@@ -81,7 +86,7 @@ export async function sourceStreams(media: Media, videoId: string, epTitle?: str
   const body = record(await response.json())
   const list = Array.isArray(body?.streams) ? body.streams : []
   const showTitle = title(media)
-  return list.flatMap((raw, index) => sourceStream(raw, addon.base, addon.manifest.name, addon.packageId, index, epTitle, showTitle) ?? [])
+  return shareComments(list.flatMap((raw, index) => sourceStream(raw, addon.base, addon.manifest.name, addon.packageId, index, epTitle, showTitle) ?? []))
 }
 
 /** The protected player's pause/resume event (DrmSurface.svelte); its detail carries `paused`, `pos`, `dur`. */

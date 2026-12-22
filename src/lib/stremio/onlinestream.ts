@@ -7,6 +7,7 @@ import { runningStreamExtensions } from '$lib/extensions/manager'
 import { JVM_SOURCES_PLAY_DEADLINE_MS } from '$lib/extensions/jvm-runtime-state'
 import { isBcp47Locale, langsEqual, normalizeLang, subtitleTitle, trackLang } from './sublang'
 import { parseStreamDrm } from '$lib/player/drm'
+import { shareComments, sourceComments } from '$lib/comments/source'
 import { memo, cacheableList } from './online-cache'
 import { currentResolveTrace, traceResolve, traceResolveError } from '$lib/debug/resolve-trace'
 import { sourceTitleAliases } from './title-aliases'
@@ -115,6 +116,9 @@ export interface SnVideoSource {
   previewUrl?: string
   /** Capability-tokened LAN equivalent returned by a local provider sidecar. */
   share?: SnVideoSource
+  /** What a provider wrote for izumi alone, in the shape a source add-on uses: `comments` brings the
+   *  episode's own comments to the discussion panel. */
+  izumi?: { comments?: unknown }
 }
 export interface SnEpisodeServer { server?: string; headers?: Record<string, string>; videoSources?: SnVideoSource[] }
 export interface SnSettings { episodeServers?: string[]; supportsDub?: boolean; returnsMixedAudio?: boolean }
@@ -460,6 +464,7 @@ export function videoSourceToStream(
         lang, langMismatch, preferredSubtitle, sourceTitle, upstreamRank,
       )
     : undefined
+  const comments = sourceComments(vs.izumi?.comments, provider)
   return {
     url: vs.url,
     // `⚡` marks it instant-cached (isCached) and the `· quality` token feeds resolutionOf's
@@ -505,6 +510,8 @@ export function videoSourceToStream(
     __evidence: upstreamRank == null ? undefined : { upstreamRank },
     __drm: parseStreamDrm(vs.drm),
     __previewUrl: vs.previewUrl,
+    // The episode's own comments from the provider's site (`izumi.comments`), for the discussion panel.
+    ...(comments ? { __comments: comments } : {}),
     __party: party ? {
       url: party.url,
       __headers: party.__headers,
@@ -806,7 +813,7 @@ export async function resolveOnlineStreams(
           })
           const resolved = found[idx]
           if (resolved?.videoSources?.length) {
-            foundRows[idx] = resolved.videoSources.map((vs, sourceIndex) => videoSourceToStream(
+            foundRows[idx] = shareComments(resolved.videoSources.map((vs, sourceIndex) => videoSourceToStream(
               vs,
               resolved.server ?? servers[idx],
               resolved.headers ?? {},
@@ -820,7 +827,7 @@ export async function resolveOnlineStreams(
               matchedTitle,
               // Preserve the configured server order even when server 3 answers before server 1.
               idx * 1_000 + sourceIndex,
-            ))
+            )))
             // Do not hold a good CDN URL behind the slowest embed host. The outer picker already
             // coalesces/ranks waves and holds a stable best candidate briefly before autoplay.
             emitProviderRows(foundRows[idx])
@@ -865,7 +872,7 @@ export async function resolveOnlineStreams(
         durationMs: Math.round(performance.now() - providerStartedAt),
         rows: rows.length,
       })
-      return rows
+      return shareComments(rows)
     }
     catch (error) {
       noteProblem(ext, error)
