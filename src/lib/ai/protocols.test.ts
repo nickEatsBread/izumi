@@ -159,6 +159,20 @@ describe('a service that does not answer', () => {
     await refused(405, 'endpoint')
   })
 
+  it('counts a 429 about an empty account as the quota, not as a pause, and keeps what the service said', async () => {
+    // Some services answer a spent balance or a missing plan with the status of a pause, under a
+    // retry-after header too: no wait brings that back.
+    for (const message of ['Not enough credit left on this key.', 'This account has no balance.', 'No resource package on this key.']) {
+      answers(429, { error: { code: '1113', message } }, { 'retry-after': '7' })
+      await expect(complete(openai, { prompt: 'A question' })).rejects.toMatchObject({ kind: 'quota', status: 429, detail: message })
+    }
+    // A pace to keep is still a pace, whatever the service calls its limit.
+    for (const message of ['Too many requests this minute; check your quota.', 'Rate limit reached for requests.']) {
+      answers(429, { error: { message } }, { 'retry-after': '7' })
+      await expect(complete(openai, { prompt: 'A question' })).rejects.toMatchObject({ kind: 'rate', retryAfterMs: 7000, detail: message })
+    }
+  })
+
   it('is anything else a failure of the answer, with what the service said about it', async () => {
     await refused(500, 'response', { status: 500, detail: 'That key is no good' })
     // A page of markup says nothing a viewer can read; a line of plain text, from a small server, may.

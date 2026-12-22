@@ -130,6 +130,12 @@ describe('Playback section', () => {
     expect(block).not.toContain('settingKey=')
   })
 
+  it('says under the provider, before a key is tried, that a plan limited to coding tools is refused here', () => {
+    // The registry names such plans with a `-coding-plan` id.
+    expect(AI_MODEL_ROWS).toContain("listed?.id.endsWith('-coding-plan')")
+    expect(AI_MODEL_ROWS).toContain('planForTools ? m.settings_ai_coding_plan()')
+  })
+
   it('keeps row descriptions to one line and text on the rem scale', () => {
     for (const [, text] of page.matchAll(/\sdescription="([^"]*)"/g)) expect(text.length, text).toBeLessThanOrEqual(80)
     expect(page).not.toMatch(/text-\[1[01]px\]/)

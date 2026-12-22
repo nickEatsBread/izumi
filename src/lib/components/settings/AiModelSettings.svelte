@@ -56,6 +56,10 @@
     ? { protocol: $aiProtocol, baseUrl: address, apiKey: $aiApiKey.trim() }
     : null)
   const providerName = $derived($aiProviderName.trim() || listed?.name || $aiProvider)
+  /** A plan its maker limits to the coding tools it lists. The registry names such plans with a
+   *  `-coding-plan` id, and their service answers a request from anywhere else with a refusal, so
+   *  the row for one says that before a key is tried. */
+  const planForTools = $derived(listed?.id.endsWith('-coding-plan') ?? false)
 
   const providerOptions = $derived.by(() => {
     const options: Option[] = (catalogue?.providers ?? []).map((provider) => ({
@@ -254,7 +258,7 @@
   onMount(() => { void savedCatalogue().then((saved) => (catalogue = saved)) })
 </script>
 
-<SettingsChoiceRow settingKey="ai-provider" title={m.settings_ai_title()} ariaLabel={m.settings_ai_provider_label()} description={endpoint ? m.settings_ai_on() : m.settings_ai_off()} learnMore={m.settings_ai_learn_more()} value={$aiProvider} onChange={chooseProvider} onOpen={openProviders} options={providerOptions} searchable searchPlaceholder={m.settings_ai_search_providers()} searchEmpty={m.settings_ai_search_none()} />
+<SettingsChoiceRow settingKey="ai-provider" title={m.settings_ai_title()} ariaLabel={m.settings_ai_provider_label()} description={planForTools ? m.settings_ai_coding_plan() : endpoint ? m.settings_ai_on() : m.settings_ai_off()} learnMore={m.settings_ai_learn_more()} value={$aiProvider} onChange={chooseProvider} onOpen={openProviders} options={providerOptions} searchable searchPlaceholder={m.settings_ai_search_providers()} searchEmpty={m.settings_ai_search_none()} />
 
 {#snippet keyHelp()}
   {#if keyLink}<a href={keyLink} target="_blank" rel="noopener noreferrer" data-focusable class="inline-flex min-h-9 items-center gap-2 font-semibold underline underline-offset-4">{m.settings_ai_get_key()} <ExternalLink size={12} /></a>{/if}
