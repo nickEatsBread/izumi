@@ -67,7 +67,7 @@
     "@urql/exchange-auth": "^3.0.0",
     "@urql/exchange-graphcache": "^9.0.2",
     "@urql/svelte": "^5.0.0",
-    "axios": "^1.21.1",
+    "axios": "^1.22.0",
     "bottleneck": "^2.19.5",
     "buffer": "^6.0.3",
     "cheerio": "^1.2.0",
